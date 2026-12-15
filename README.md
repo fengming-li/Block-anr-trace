@@ -1,0 +1,63 @@
+# AnrTrace
+
+AnrTrace 是 Android 主线程卡顿和 ANR 采集库。核心模块为 `:anr-trace`，包含消息时间线、渐进抓栈、栈去重、方法耗时估算、SIGQUIT 监控及历史 ANR 回捞。报告保存在应用私有目录，由宿主选择读取、上报和清理方式。
+
+## 构建
+
+使用 Android Studio 打开本目录。准备 JDK 21 或兼容版本、Android SDK 37、NDK 28.2.13676358、CMake 3.22.1，并通过 ANDROID_HOME 或本机 local.properties 指定 Android SDK。最低支持 API 26，Native 库支持 arm64-v8a 和 armeabi-v7a。
+
+```sh
+./gradlew :anr-trace:testDebugUnitTest :anr-trace:assembleRelease
+```
+
+## 发布与接入
+
+在 SDK 项目执行下列任务，将 Release AAR、源码包和依赖元数据写入根目录下的 `build/repo`。
+
+```sh
+./gradlew :anr-trace:publishReleasePublicationToLocalRepository
+```
+
+假定宿主与 AnrTrace 目录平级，在宿主 settings.gradle.kts 的依赖仓库中添加本地仓库。
+
+```kotlin
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = uri("../AnrTrace/build/repo") }
+    }
+}
+```
+
+也可以执行 `./gradlew :anr-trace:publishToMavenLocal`，再在宿主仓库中加入 `mavenLocal()`。
+
+在宿主模块的 build.gradle.kts 中添加依赖。如已有同一 SDK 的源码模块依赖，请先移除该依赖，避免重复类。
+
+```kotlin
+dependencies {
+    implementation("com.anr.trace:block-anr-trace:0.40.0")
+}
+```
+
+## 初始化
+
+在主进程 Application.onCreate 中尽早调用。多进程应用由宿主先判断当前进程。若宿主已通过插件自动初始化，跳过手动调用。
+
+```kotlin
+import android.app.Application
+import com.anr.trace.AnrMonitor
+
+class DemoApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        AnrMonitor.init(this)
+    }
+}
+```
+
+宿主可在后台线程调用 `AnrMonitor.pendingEventFiles()` 获取报告，通过 `AnrMonitor.deleteEventFile(file)` 删除已处理的文件。Android 11 及以上版本可在后续启动时回捞系统留存的历史 ANR 信息。方法耗时来自采样时间差，仅用于估算。
+
+## 版本维护
+
+发布新版本时同步更新模块 build.gradle.kts 的 version、AnrModels.kt 中的 AnrMonitorVersion.VALUE、协议测试和接入示例。保持 Kotlin 包名与 JNI 桥接类名一致。

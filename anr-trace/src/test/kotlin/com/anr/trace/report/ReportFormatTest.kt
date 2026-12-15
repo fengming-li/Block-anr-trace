@@ -1,0 +1,133 @@
+package com.anr.trace.report
+
+import com.anr.trace.AnrEvent
+import com.anr.trace.AnrMonitorVersion
+import com.anr.trace.AnrSnapshot
+import com.anr.trace.AnrState
+import com.anr.trace.ConfirmSource
+import com.anr.trace.EventMeta
+import com.anr.trace.SignalEvidence
+import com.anr.trace.SnapshotReason
+import com.anr.trace.SystemAnrInfo
+import com.anr.trace.ThreadSnapshot
+import com.anr.trace.anr.HistoricalAnrReport
+import com.anr.trace.anr.HistoricalExitDetails
+import com.anr.trace.anr.HistoricalTrace
+import com.anr.trace.asReport
+import com.anr.trace.stack.BlockMethodTraceAnalyzer
+import com.anr.trace.stack.withSamples
+import com.anr.trace.writeTo
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import java.io.File
+import java.nio.file.Files
+import org.junit.Assert.*
+import org.junit.Test
+
+class ReportFormatTest {
+    private val id = "7352f51f-7608-389c-b4e1-03f7fbecc23d"
+    private val meta = EventMeta(channel = "PRINTER+SIGQUIT", androidSdk = 34)
+    private val block = AnrEvent(
+        id, "app", AnrState.BLOCK, ConfirmSource.SIGQUIT_QUEUE_BLOCKED,
+        scene = "Home", type = "release", messageId = 2121, meta = meta, createdWallTime = 1000L,
+        snapshots = listOf(AnrSnapshot(SnapshotReason.BLOCK_SUSPECT, 200, 900)
+            .withSamples(listOf(ThreadSnapshot(42, "main", "RUNNABLE", stack = listOf("A.run(A.kt:1)"),
+                boundMessageId = 2121, captureUptime = 200, captureWallTime = 900)))),
+    )
+
+    private fun checkFile(file: File, kind: String, expectedName: String, time: Long): JsonObject {
+        assertEquals(expectedName, file.name)
+        val json = JsonParser.parseString(file.readText()).asJsonObject
+        assertEquals(kind, json["reportKind"].asString)
+        assertEquals("app", json["processName"].asString)
+        assertEquals(time, json["createdWallTime"].asLong)
+        assertEquals("release", json["type"].asString)
+        val info = json.getAsJsonObject("meta")
+        assertEquals(34, info["androidSdk"].asInt)
+        assertEquals(if (kind == "ANR_EXIT") "EXIT_INFO" else meta.channel, info["channel"].asString)
+        assertEquals(AnrMonitorVersion.VALUE, info["libVersion"].asString)
+        for (key in listOf("eventId", "messageId", "reportId", "state", "protocolVersion",
+            "associationStatus", "blockEventIds", "scene", "foreground", "confirmSource", "blockEventId")) {
+            assertFalse("Unexpected top-level $key", json.has(key))
+        }
+        assertEquals(kind == "BLOCK_BATCH", json.has("batchId"))
+        assertEquals(kind == "ANR_EXIT", json.has("exitId"))
+        for (entry in json.getAsJsonArray("events")) {
+            assertFalse(entry.asJsonObject.has("blockEventId"))
+            assertFalse(entry.asJsonObject.has("snapshots"))
+            assertFalse(entry.asJsonObject.has("samples"))
+            assertFalse(entry.asJsonObject.has("trace"))
+        }
+        return json
+    }
+
+    @Test fun workerProcessNameStaysInPayloadOnly() {
+        val directory = Files.createTempDirectory("worker-report").toFile()
+        try {
+            val worker = block.copy(processName = "app:worker")
+            val single = worker.asReport().writeTo(directory)
+            val recovered = worker.copy(confirmSource = ConfirmSource.NONE)
+            val batch = BlockBatchBuilder.build("batch", 4000, listOf(recovered), -1).writeTo(directory)
+            assertEquals("BLOCK-$id.json", single.name)
+            assertEquals("BLOCK_BATCH-batch.json", batch.name)
+            for (file in listOf(single, batch)) {
+                assertEquals("app:worker", JsonParser.parseString(file.readText()).asJsonObject["processName"].asString)
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun fourFilesShareHeaderAndOnlySingleEventsUseEventSuffix() {
+        val directory = Files.createTempDirectory("report-format").toFile()
+        try {
+            val standalone = BlockMethodTraceAnalyzer.enrich(block).asReport().writeTo(directory)
+            val blockJson = checkFile(standalone, "BLOCK", "BLOCK-$id.json", 1000)
+            val blockEvent = blockJson.getAsJsonArray("events").single().asJsonObject
+            assertEquals(id, blockEvent["eventId"].asString)
+            assertEquals("SIGQUIT_QUEUE_BLOCKED", blockEvent["confirmSource"].asString)
+            assertEquals(1, blockJson.getAsJsonArray("snapshots").single().asJsonObject.getAsJsonArray("samples").size())
+
+            val anr = block.copy(state = AnrState.ANR, snapshots = emptyList(),
+                signalEvidence = SignalEvidence(99, 1000, -1, 200, true),
+                systemAnrInfo = SystemAnrInfo("AVAILABLE", 1100, 300, 42))
+            val live = checkFile(CurrentAnrReportWriter.write(directory, anr), "ANR", "ANR-CPU-Info-$id.json", 1000)
+            assertTrue(live.has("signalEvidence") && live.has("systemAnrInfo"))
+            val signal = live.getAsJsonArray("events").single().asJsonObject
+            assertEquals(id, signal["eventId"].asString)
+            assertEquals(2121L, signal["messageId"].asLong)
+
+            val exit = HistoricalAnrReport(id, "app", 3000, 600,
+                HistoricalExitDetails(42, 2000, 100, 123),
+                HistoricalTrace("COMPLETE", "ART", 3, 1024),
+                meta = EventMeta(channel = "EXIT_INFO", androidSdk = 34),
+                type = anr.type, exitId = "exit-1", associationStatus = "MATCHED_ART_TIME")
+            val history = checkFile(HistoricalReportWriter.write(directory, exit), "ANR_EXIT", "ANR-EXIT-SystemInfo-$id.json", 3000)
+            assertEquals("exit-1", history["exitId"].asString)
+            assertFalse(history.has("collectorType"))
+            assertFalse(history.has("systemLoad"))
+            assertFalse(history.getAsJsonObject("exitInfo").has("description"))
+            assertEquals("ART", history.getAsJsonObject("trace")["text"].asString)
+            val linked = history.getAsJsonArray("events").single().asJsonObject
+            assertEquals(id, linked["eventId"].asString)
+            assertEquals("MATCHED_ART_TIME", linked["associationStatus"].asString)
+
+            val first = block.copy(eventId = "first", messageId = 1213, confirmSource = ConfirmSource.NONE,
+                snapshots = emptyList())
+            val second = first.copy(eventId = "second", messageId = 1214, foreground = false, scene = "Settings")
+            val batch = BlockBatchBuilder.build("batch-1", 4000, listOf(first, second), -1)
+            val grouped = checkFile(batch.writeTo(directory), "BLOCK_BATCH", "BLOCK_BATCH-batch-1.json", 4000)
+            val events = grouped.getAsJsonArray("events").map { it.asJsonObject }
+            assertEquals("batch-1", grouped["batchId"].asString)
+            assertEquals(listOf("first", "second"), events.map { it["eventId"].asString })
+            assertEquals(listOf(1213L, 1214L), events.map { it["messageId"].asLong })
+            assertEquals(listOf(true, false), events.map { it["foreground"].asBoolean })
+            assertEquals(listOf("Home", "Settings"), events.map { it["scene"].asString })
+            assertEquals(4, directory.listFiles()!!.size)
+            assertEquals(blockJson, JsonParser.parseString(standalone.readText()))
+            assertEquals(live, JsonParser.parseString(File(directory, "ANR-CPU-Info-$id.json").readText()))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+}
