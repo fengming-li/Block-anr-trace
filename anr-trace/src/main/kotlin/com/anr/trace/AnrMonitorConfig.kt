@@ -75,4 +75,9 @@ data class AnrMonitorConfig(
 
     /** 默认前 3 次补抓按基础间隔，随后 13 次渐增至 500ms，消息执行约 5s 后按 800ms 检查。关闭则固定基础间隔。 */
     val progressiveStackSamplingEnabled: Boolean = true,
+
+    /** 普通同步探针的投递间隔。最多一条在途，间隔或阈值 <= 0 时关闭探针。 */
+    val queueProbeIntervalMs: Long = 2_000L,
+    /** 主线程探针到期后仍未执行的延迟阈值，与 Message.when 一样基于 uptimeMillis。 */
+    val queueDelayThresholdMs: Long = 5_000L,
 )

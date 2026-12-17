@@ -44,9 +44,11 @@ internal class SingleEventReport(
     val collectedUptime: Long? = null,
     val exitInfo: HistoricalExitDetails? = null,
     val trace: HistoricalTrace? = null,
+    val queueDelay: QueueDelayEvidence? = null,
 ) {
     fun fileIn(directory: File, id: String = events.single().eventId): File =
-        reportFile(directory, reportKind, id)
+        if (reportKind == "BLOCK" && queueDelay != null) File(directory, "Block-Delay-$id.json")
+        else reportFile(directory, reportKind, id)
 }
 
 internal fun AnrEvent.asReport() = SingleEventReport(
@@ -60,6 +62,7 @@ internal fun AnrEvent.asReport() = SingleEventReport(
     signalEvidence = signalEvidence,
     queueBlockEvidence = queueBlockEvidence,
     systemAnrInfo = systemAnrInfo,
+    queueDelay = queueDelay,
 )
 
 internal fun HistoricalAnrReport.asReport() = SingleEventReport(

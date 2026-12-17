@@ -122,7 +122,7 @@ internal class AnrEventStorage(
 
     // ---- BLOCK 异步入队，返回值只表示是否接受任务 ----
 
-    fun enqueueBatchedBlock(event: AnrEvent): Boolean = blocks.enqueueForBatch(event)
+    fun enqueueOrdinaryBlock(event: AnrEvent): Boolean = blocks.enqueueOrdinary(event)
 
     fun enqueueImmediateBlock(event: AnrEvent): Boolean = blocks.enqueueImmediate(event)
 

@@ -26,13 +26,17 @@ internal class BlockEventStorage(
     private var pendingFlush: ScheduledFuture<*>? = null
     private var savedOrdinaryEventsThisLaunch = 0
 
-    /** 普通 BLOCK 交接后才在存储线程检查配额和启动批次窗口，检测线程不等待写盘锁。 */
-    fun enqueueForBatch(event: AnrEvent): Boolean = queue.submit {
+    /** 延迟报告独立写盘，和按窗口合批的普通 BLOCK 共享启动配额。 */
+    fun enqueueOrdinary(event: AnrEvent): Boolean = queue.submit {
         if (savedOrdinaryEventsThisLaunch + pendingBlocks.size >= config.maxEventsPerLaunch) {
             log("BLOCK dropped by launch quota")
             return@submit
         }
-        if (pendingBlocks.add(event)) scheduleBatchFlush()
+        if (event.queueDelay != null) {
+            if (writeSingleBlock(event)) savedOrdinaryEventsThisLaunch++
+        } else if (pendingBlocks.add(event)) {
+            scheduleBatchFlush()
+        }
     }
 
     /** 确认时优先保存当前 BLOCK，再提前写出等待中的普通批次。 */
@@ -73,7 +77,8 @@ internal class BlockEventStorage(
 
     private fun writeSingleBlock(event: AnrEvent): Boolean = runCatching {
         // 独立 BLOCK 在存储线程完成栈顶分析，检测线程只交接采样。
-        val file = BlockMethodTraceAnalyzer.enrich(event).asReport().writeTo(directory())
+        val report = BlockMethodTraceAnalyzer.enrich(event).asReport()
+        val file = if (event.queueDelay != null) report.writeAtomically(directory()) else report.writeTo(directory())
         log("event saved immediately: ${file.name}, size=${file.length()}")
         true
     }.getOrElse {

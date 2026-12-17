@@ -191,7 +191,7 @@ class BlockMethodTraceAnalyzerTest {
         assertEquals(listOf(50L, 100L), batch.methodTraces.map { it.sampleDuration })
         assertEquals(listOf(listOf(0, 1), listOf(2, 3)), batch.methodTraces.map { it.indices().toList() })
         assertEquals(listOf(first, second).flatMap { it.snapshots.single().resolveThreads() }, batch.resolveThreads())
-        assertEquals("0.40.0", batch.meta.libVersion)
+        assertEquals("0.41.0", batch.meta.libVersion)
         val json = JsonParser.parseString(batch.toJson()).asJsonObject
         val traces = json.getAsJsonArray("methodTraces")
         assertEquals(2, traces.size())

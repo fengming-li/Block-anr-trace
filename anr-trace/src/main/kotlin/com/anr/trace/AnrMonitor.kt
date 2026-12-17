@@ -196,7 +196,7 @@ object AnrMonitor {
             if (EventPersistencePolicy.shouldSaveImmediately(event, applyBlockSampling)) {
                 storage?.enqueueImmediateBlock(event)
             } else {
-                storage?.enqueueBatchedBlock(event)
+                storage?.enqueueOrdinaryBlock(event)
             }
             synchronized(listeners) { listeners.toList() }.forEach { it(event) }
         }.onFailure {
@@ -236,6 +236,10 @@ object AnrMonitor {
         appendLine("### AnrEvent ${event.eventId} state=${event.state} source=${event.confirmSource}")
         appendLine("process=${event.processName} scene=${event.scene} foreground=${event.foreground}")
         appendLine("channel=${event.meta.channel}")
+        event.queueDelay?.let { delay ->
+            appendLine("delay=${delay.delayMs}ms threshold=${delay.thresholdMs}ms " +
+                "scheduled=${delay.scheduledUptime} observed=${delay.observedUptime}")
+        }
         event.signalEvidence?.let {
             appendLine(
                 "signal sender=${it.senderPid}/${it.senderUid} code=${it.signalCode} " +

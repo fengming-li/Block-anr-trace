@@ -11,6 +11,7 @@ import com.anr.trace.AnrState
 import com.anr.trace.ConfirmSource
 import com.anr.trace.EventMeta
 import com.anr.trace.MessageEvent
+import com.anr.trace.QueueDelayEvidence
 import com.anr.trace.SnapshotReason
 import com.anr.trace.anr.SignalAnrDetector
 import com.anr.trace.report.AnrReportIds
@@ -19,6 +20,7 @@ import com.anr.trace.timeline.MainThreadTimeline
 import com.anr.trace.utils.AnrLog
 import com.anr.trace.utils.InFlightSlot
 import com.anr.trace.utils.ProcessNameProvider
+import java.util.UUID
 
 /**
  * Printer 消息卡顿采集器。
@@ -46,6 +48,7 @@ internal class StuckDetector(
 
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
+    private var queueProbe: MainQueueDelayProbe? = null
 
     @Volatile
     private var running: Boolean = false
@@ -86,6 +89,33 @@ internal class StuckDetector(
         thread = worker
         handler = Handler(worker.looper)
         scheduleTimeoutAt(SystemClock.uptimeMillis())
+        if (config.queueProbeIntervalMs > 0 && config.queueDelayThresholdMs > 0) {
+            queueProbe = MainQueueDelayProbe(
+                worker.looper, config.queueProbeIntervalMs, config.queueDelayThresholdMs,
+                onDelay = ::captureQueueDelay,
+            )
+            queueProbe?.start()
+        }
+    }
+
+    /** 检测线程为探针单独取一次现场，与执行超时的 suspect 状态和信号关联 ID 独立。 */
+    private fun captureQueueDelay(evidence: QueueDelayEvidence) {
+        if (!running) return
+        val samples = BlockStackBuffer()
+        val captured = capturer.capture(SnapshotReason.QUEUE_DELAY, samples)
+        val event = AnrEvent(
+            eventId = UUID.randomUUID().toString(),
+            processName = ProcessNameProvider.current(context),
+            state = AnrState.BLOCK,
+            confirmSource = ConfirmSource.QUEUE_DELAY,
+            queueDelay = evidence,
+            scene = sceneProvider(),
+            foreground = foregroundProvider(),
+            snapshots = listOf(samples.snapshot(captured)),
+            meta = metaProvider(),
+            createdWallTime = captured.captureWallTime,
+        )
+        if (running) onEvent(event)
     }
 
     private fun handleTimeout() {
@@ -258,6 +288,8 @@ internal class StuckDetector(
 
     fun stop() {
         running = false
+        queueProbe?.stop()
+        queueProbe = null
         pendingAnr.clear()
         val target = handler
         val worker = thread

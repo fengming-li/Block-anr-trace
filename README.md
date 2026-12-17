@@ -28,11 +28,26 @@ adb shell am start -n com.anr.trace.demo/.MainActivity
 
 阻塞期间可以点击底部的「测试 UI 响应」按钮，观察点击计数何时更新。SDK 采样针对主线程，两端的调用顺序及客户端回调线程可通过 `adb logcat -s AnrTraceDemo` 核对。
 
+**消息洪峰**的两种模式均处理 100 项任务，每项模拟耗时 100 ms，总工作量约 10 秒。
+
+- 「主线程洪峰」一次性投递 100 条独立消息。主线程每处理完一条就交回 Looper，输入有机会在任务之间被处理。
+- 「后台处理洪峰」在后台依次完成相同的工作，UI 消费进度时只取最新完成数。
+
+底部按钮的点击回调会更新计数并弹出带有点击序号的 Toast。按钮下方的延迟记录从触摸抬起到按钮收到事件的耗时，触摸回调自身的执行时间另计。
+
 普通卡顿在恢复后按默认的 5 秒窗口合批写入。调试包可用以下命令列出报告：
 
 ```sh
 adb shell run-as com.anr.trace.demo ls files/anr_events
 ```
+
+初始化后，`StuckDetector` 的 `anr-detector` 线程默认每 2 秒向主线程投递一条普通同步消息，同时最多一条在途。可用
+`AnrMonitorConfig.queueProbeIntervalMs` 和 `queueDelayThresholdMs` 调整间隔及延迟阈值，任一值小于等于 0 即关闭探针。
+主线程等待达到默认 5 秒阈值时，StuckDetector 单独采一次主线程栈及消息时间线，异步写入
+`Block-Delay-<事件ID>.json`，沿用普通 BLOCK 的采样率和启动配额。持续积压期间，同一条探针只报告一次。
+文件的 `reportKind` 为 `BLOCK`，`events[].confirmSource` 为 `QUEUE_DELAY`。顶层 `queueDelay` 记录基于
+`SystemClock.uptimeMillis()` 的计划投递时刻和超时检查时刻，`delayMs` 表示检查时已等待的时长。
+超时检查时探针仍在排队才采样、落盘并通知监听器一次。主线程回执只负责结束本轮探针并安排下一次投递。
 
 ## 发布与接入
 
@@ -60,7 +75,7 @@ dependencyResolutionManagement {
 
 ```kotlin
 dependencies {
-    implementation("com.anr.trace:block-anr-trace:0.40.0")
+    implementation("com.anr.trace:block-anr-trace:0.41.0")
 }
 ```
 

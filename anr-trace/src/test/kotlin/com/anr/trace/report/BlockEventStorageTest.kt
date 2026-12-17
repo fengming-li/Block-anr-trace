@@ -4,6 +4,7 @@ import com.anr.trace.AnrEvent
 import com.anr.trace.AnrMonitorConfig
 import com.anr.trace.AnrState
 import com.anr.trace.ConfirmSource
+import com.anr.trace.QueueDelayEvidence
 import com.google.gson.JsonParser
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -12,6 +13,47 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BlockEventStorageTest {
+    @Test
+    fun `probe report is immediately readable independently of ordinary batch and shares its quota`() {
+        val dir = Files.createTempDirectory("delay-storage").toFile()
+        val queue = EventStorageQueue()
+        val blocks = BlockEventStorage(AnrMonitorConfig(blockBatchWindowMs = 60_000, maxEventsPerLaunch = 2),
+            queue, directory = { dir }, log = {})
+        val ordinary = AnrEvent("ordinary", "test", AnrState.BLOCK, ConfirmSource.NONE)
+        val delayed = ordinary.copy(
+            eventId = "probe", confirmSource = ConfirmSource.QUEUE_DELAY,
+            queueDelay = QueueDelayEvidence(1_000, 6_000, 5_000, 5_000),
+        )
+        val file = dir.resolve("Block-Delay-probe.json")
+        fun drain() {
+            val barrier = CountDownLatch(1)
+            assertTrue(queue.submit { barrier.countDown() })
+            assertTrue(barrier.await(5, TimeUnit.SECONDS))
+        }
+        try {
+            blocks.enqueueOrdinary(ordinary)
+            blocks.enqueueOrdinary(delayed)
+            drain()
+            assertEquals(listOf(file), dir.listFiles()!!.toList())
+            val initial = JsonParser.parseString(file.readText()).asJsonObject
+            assertEquals("BLOCK", initial["reportKind"].asString)
+            val event = initial.getAsJsonArray("events").single().asJsonObject
+            assertFalse(event.has("blockReason"))
+            assertEquals("QUEUE_DELAY", event["confirmSource"].asString)
+            assertFalse(initial.getAsJsonObject("queueDelay").has("dispatchedUptime"))
+
+            assertEquals(5_000L, initial.getAsJsonObject("queueDelay")["delayMs"].asLong)
+            blocks.enqueueOrdinary(delayed.copy(eventId = "over-quota"))
+            drain()
+            assertEquals(listOf(file), dir.listFiles()!!.toList())
+        } finally {
+            val closed = CountDownLatch(1)
+            queue.close { blocks.flushOnClose(); closed.countDown() }
+            closed.await(5, TimeUnit.SECONDS)
+            dir.deleteRecursively()
+        }
+    }
+
     @Test
     fun `confirmed block is written before pending batch and close drains the next batch`() {
         val dir = Files.createTempDirectory("block-storage").toFile()
@@ -27,20 +69,20 @@ class BlockEventStorageTest {
         )
         val first = AnrEvent("first", "test", AnrState.BLOCK, ConfirmSource.NONE)
         try {
-            assertTrue(blocks.enqueueForBatch(first))
+            assertTrue(blocks.enqueueOrdinary(first))
             queue.submit { firstQueued.countDown() }
             assertTrue(firstQueued.await(5, TimeUnit.SECONDS))
             assertTrue(dir.listFiles()!!.isEmpty())
             assertTrue(blocks.enqueueImmediate(first.copy(
                 eventId = "confirmed", confirmSource = ConfirmSource.SIGQUIT_QUEUE_BLOCKED,
             )))
-            assertTrue(blocks.enqueueForBatch(first.copy(eventId = "last")))
+            assertTrue(blocks.enqueueOrdinary(first.copy(eventId = "last")))
             queue.close {
                 blocks.flushOnClose()
                 flushed.countDown()
             }
             assertTrue(flushed.await(5, TimeUnit.SECONDS))
-            assertFalse(blocks.enqueueForBatch(first))
+            assertFalse(blocks.enqueueOrdinary(first))
             assertEquals(3, written.size)
             assertTrue(written.first().contains("BLOCK-confirmed.json"))
             val files = dir.listFiles()!!
@@ -72,8 +114,8 @@ class BlockEventStorageTest {
             }
             assertTrue(started.await(5, TimeUnit.SECONDS))
             val first = AnrEvent("first", "test", AnrState.BLOCK, ConfirmSource.NONE)
-            assertTrue(blocks.enqueueForBatch(first))
-            assertTrue(blocks.enqueueForBatch(first.copy(eventId = "second")))
+            assertTrue(blocks.enqueueOrdinary(first))
+            assertTrue(blocks.enqueueOrdinary(first.copy(eventId = "second")))
             queue.close {
                 blocks.flushOnClose()
                 flushed.countDown()

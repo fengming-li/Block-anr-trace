@@ -134,9 +134,10 @@ class BlockSnapshotMergerTest {
 class PendingQueueCapturePolicyTest {
 
     @Test
-    fun `only final confirmed snapshot captures full pending queue`() {
+    fun `confirmed ANR and queue delay snapshots capture pending queue`() {
         assertFalse(PendingQueueCapturePolicy.shouldCapture(SnapshotReason.BLOCK_SUSPECT))
         assertFalse(PendingQueueCapturePolicy.shouldCapture(SnapshotReason.SIGNAL_CANDIDATE))
         assertTrue(PendingQueueCapturePolicy.shouldCapture(SnapshotReason.ANR))
+        assertTrue(PendingQueueCapturePolicy.shouldCapture(SnapshotReason.QUEUE_DELAY))
     }
 }

@@ -54,7 +54,19 @@ enum class SnapshotReason {
 
     /** 保留旧版 SIGQUIT 确认快照的原因值，便于读取历史报告。 */
     ANR,
+
+    /** 同步探针在主队列中的投递延迟达到阈值。 */
+    QUEUE_DELAY,
 }
+
+/** 所有时刻均为 uptimeMillis。delayMs 是超时检查时探针已经等待的时长。 */
+@Keep
+data class QueueDelayEvidence(
+    val scheduledUptime: Long,
+    val observedUptime: Long,
+    val thresholdMs: Long,
+    val delayMs: Long,
+)
 
 /** 确认来源。 */
 @Keep
@@ -73,6 +85,9 @@ enum class ConfirmSource {
 
     /** 未确认，仅用于内存中的候选和普通 BLOCK。 */
     NONE,
+
+    /** 普通同步探针的投递延迟达到阈值，用于 BLOCK 事件。 */
+    QUEUE_DELAY,
 }
 
 /** SIGQUIT 候选的 Native 侧原始证据。 */
@@ -251,6 +266,7 @@ data class AnrEvent(
     val messageId: Long? = null,
     /** 首次组装的墙钟时间，系统摘要补写时沿用，不能覆盖现场采样时刻。 */
     val createdWallTime: Long = System.currentTimeMillis(),
+    val queueDelay: QueueDelayEvidence? = null,
 )
 
 /** 普通 BLOCK 的固定时间窗口批次；栈通过 boundMessageId 关联共享 messages。 */
@@ -287,6 +303,6 @@ data class EventMeta(
 
 /** 库版本号，随协议变更递增，便于后端区分数据格式。 */
 internal object AnrMonitorVersion {
-    // 主线程采样统一用堆栈字典，移除原始 threads 字段。
-    const val VALUE: String = "0.40.0"
+    // 增加主队列探针的独立 BLOCK 报告及 uptime 延迟证据。
+    const val VALUE: String = "0.41.0"
 }

@@ -240,7 +240,7 @@ class BlockBatchProtocolTest {
         val json = batch.toJson()
 
         assertTrue(json.contains("\"batchId\":\"batch-id\""))
-        assertTrue(json.contains("\"libVersion\":\"0.40.0\""))
+        assertTrue(json.contains("\"libVersion\":\"0.41.0\""))
         assertFalse(json.contains("\"protocolVersion\""))
         assertEquals(1, json.split("shared-raw-message").size - 1)
         assertTrue(json.contains("\"messages\""))

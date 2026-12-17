@@ -50,7 +50,8 @@ internal class ThreadDumper(
 }
 
 internal object PendingQueueCapturePolicy {
-    fun shouldCapture(reason: SnapshotReason): Boolean = reason == SnapshotReason.ANR
+    fun shouldCapture(reason: SnapshotReason): Boolean =
+        reason == SnapshotReason.ANR || reason == SnapshotReason.QUEUE_DELAY
 }
 
 internal class SnapshotCapturer(

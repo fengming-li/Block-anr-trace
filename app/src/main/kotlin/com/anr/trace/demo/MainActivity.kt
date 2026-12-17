@@ -5,6 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.MotionEvent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -31,14 +33,20 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.motionEventSpy
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import com.anr.trace.AnrEvent
 import com.anr.trace.AnrMonitor
+import com.anr.trace.ConfirmSource
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -59,7 +67,10 @@ class MainActivity : ComponentActivity() {
     private var latestEvent by mutableStateOf<String?>(null)
 
     private val eventListener: (AnrEvent) -> Unit = { event ->
-        val summary = getString(R.string.event_summary, event.state.name, event.eventId)
+        val kind = if (event.confirmSource == ConfirmSource.QUEUE_DELAY) {
+            "${event.state} · ${event.confirmSource}"
+        } else event.state.name
+        val summary = getString(R.string.event_summary, kind, event.eventId)
         mainHandler.post { latestEvent = summary }
     }
 
@@ -69,26 +80,42 @@ class MainActivity : ComponentActivity() {
         AnrMonitor.addListener(eventListener)
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                BlockSimulationScreen(running, status, latestEvent, ::startScenario)
+                BlockSimulationScreen(running, status, latestEvent, ::startScenario, ::startFlood)
             }
         }
     }
 
     private fun startScenario(scenario: BlockScenario) {
-        if (running) return
-        running = true
-        status = when (scenario) {
+        val description = when (scenario) {
             BlockScenario.LockContention -> getString(R.string.lock_wait_running, scenario.seconds)
             BlockScenario.BinderCycle -> getString(R.string.binder_wait_running, scenario.seconds)
             else -> getString(R.string.status_running, scenario.count, scenario.seconds)
         }
-        // 先让 Compose 绘制运行状态，再将每次阻塞投递为独立的主线程消息。
-        window.decorView.postOnAnimation {
-            if (isDestroyed) return@postOnAnimation
+        startAfterFrame(description) {
             repeat(scenario.count) { index ->
                 mainHandler.post { runBlockingMessage(scenario, isLast = index == scenario.count - 1) }
             }
         }
+    }
+
+    private fun startFlood(flood: MessageFlood) {
+        startAfterFrame(getString(R.string.flood_progress, 0, MessageFlood.COUNT)) {
+            val start = SystemClock.uptimeMillis()
+            flood.start(mainHandler, lifecycleScope) { completed ->
+                if (completed == MessageFlood.COUNT) {
+                    finishScenario(getString(R.string.flood_done, completed, SystemClock.uptimeMillis() - start))
+                } else {
+                    status = getString(R.string.flood_progress, completed, MessageFlood.COUNT)
+                }
+            }
+        }
+    }
+
+    private fun startAfterFrame(description: String, start: () -> Unit) {
+        if (running) return
+        running = true
+        status = description
+        window.decorView.postOnAnimation { if (!isDestroyed) start() }
     }
 
     private fun runBlockingMessage(scenario: BlockScenario, isLast: Boolean) {
@@ -148,6 +175,7 @@ private fun BlockSimulationScreen(
     status: String?,
     latestEvent: String?,
     onRun: (BlockScenario) -> Unit,
+    onFlood: (MessageFlood) -> Unit,
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -159,12 +187,14 @@ private fun BlockSimulationScreen(
                 Text(stringResource(R.string.simulation_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 BlockScenario.entries.forEach { scenario ->
-                    FilledTonalButton(
-                        onClick = { onRun(scenario) },
-                        enabled = !running,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(scenario.label, scenario.seconds))
+                    ScenarioButton(stringResource(scenario.label, scenario.seconds), enabled = !running) {
+                        onRun(scenario)
+                    }
+                }
+                MessageFlood.entries.forEach { flood ->
+                    val label = stringResource(flood.label, MessageFlood.COUNT, MessageFlood.WORK_MS)
+                    ScenarioButton(label, enabled = !running) {
+                        onFlood(flood)
                     }
                 }
                 Text(status ?: stringResource(R.string.status_idle), style = MaterialTheme.typography.bodyMedium)
@@ -178,12 +208,42 @@ private fun BlockSimulationScreen(
                     }
                 }
             }
-            var handledClicks by rememberSaveable { mutableIntStateOf(0) }
-            Button(
-                onClick = { handledClicks++ },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
-            ) {
-                Text(stringResource(R.string.test_ui_response, handledClicks))
+            UiResponseButton()
+        }
+    }
+}
+
+@Composable
+private fun ScenarioButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+        Text(label)
+    }
+}
+
+@Composable
+private fun UiResponseButton() {
+    val context = LocalContext.current
+    var handledClicks by rememberSaveable { mutableIntStateOf(0) }
+    var inputDelayMs by rememberSaveable { mutableLongStateOf(-1L) }
+    Button(
+        onClick = {
+            handledClicks++
+            val message = context.getString(R.string.ui_response_toast, handledClicks)
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 12.dp)
+            .motionEventSpy { event ->
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    inputDelayMs = SystemClock.uptimeMillis() - event.eventTime
+                }
+            },
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(R.string.test_ui_response, handledClicks))
+            if (inputDelayMs >= 0) {
+                Text(stringResource(R.string.touch_dispatch_delay, inputDelayMs))
             }
         }
     }
