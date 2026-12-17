@@ -7,7 +7,7 @@ import android.util.Log
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
-internal const val BINDER_WAIT_SECONDS = 6
+internal const val BINDER_WAIT_SECONDS = 9
 internal const val DEMO_LOG_TAG = "AnrTraceDemo"
 
 class BinderWaitService : Service() {
