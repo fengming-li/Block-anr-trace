@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">AnrTrace Demo</string>
+    <string name="simulation_title">主线程阻塞模拟</string>
+    <string name="simulation_hint">选择场景后，主线程会在处理消息时暂停。恢复后可在下方查看监控结果。</string>
+    <string name="block_2s">单条消息 · 阻塞 2 秒</string>
+    <string name="block_10s">单条消息 · 阻塞 10 秒</string>
+    <string name="block_series">连续 3 条消息 · 每条阻塞 2 秒</string>
+    <string name="block_lock_contention">线程 B 持锁 · 主线程等锁 %1$d 秒</string>
+    <string name="block_binder_cycle">跨进程 Binder 互等 · %1$d 秒</string>
+    <string name="lock_wait_running">线程 B 将持锁 %1$d 秒，主线程 A 等待同一把锁</string>
+    <string name="lock_wait_done">线程 B 已释放锁，主线程 A 已取得锁</string>
+    <string name="lock_owner_unavailable">线程 B 未及时取得锁，请重试</string>
+    <string name="binder_wait_running">主线程将同步调用远端，客户端回调最多等待主线程 %1$d 秒</string>
+    <string name="binder_wait_done">客户端 Binder 回调等待超时，远端已返回，主线程已恢复</string>
+    <string name="binder_ack_received">回调已收到主线程确认，本次未形成持续互等</string>
+    <string name="binder_unavailable">远端 Binder 服务连接或调用失败，请重试</string>
+    <string name="status_idle">等待触发</string>
+    <string name="status_running">正在执行 %1$d 条消息，每条阻塞 %2$d 秒</string>
+    <string name="status_done">已完成 %1$d 条消息，每条阻塞 %2$d 秒</string>
+    <string name="event_heading">最近监控事件</string>
+    <string name="event_empty">尚未收到事件</string>
+    <string name="event_summary">%1$s · 事件 ID %2$s</string>
+    <string name="test_ui_response">测试 UI 响应 · 已处理 %1$d 次点击</string>
+</resources>

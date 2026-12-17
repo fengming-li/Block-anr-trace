@@ -10,6 +10,30 @@ AnrTrace 是 Android 主线程卡顿和 ANR 采集库。核心模块为 `:anr-tr
 ./gradlew :anr-trace:testDebugUnitTest :anr-trace:assembleRelease
 ```
 
+## 运行演示 App
+
+`:app` 使用 Jetpack Compose 构建演示页，直接依赖本地的 `:anr-trace`，在 `DemoApplication.onCreate()` 中初始化 `AnrMonitor`。可以在 Android Studio 中运行 `app`，也可以在连接 ARM 设备后执行：
+
+```sh
+./gradlew :app:installDebug
+adb shell am start -n com.anr.trace.demo/.MainActivity
+```
+
+页面提供单条消息阻塞 2 秒、单条消息阻塞 10 秒，以及连续 3 条消息各阻塞 2 秒。每条消息都在主线程独立分发。页面会显示监控回调的事件类型及 ID，可用该 ID 核对 JSON 报告。10 秒场景可用于观察长卡顿，系统 ANR 的确认取决于设备上的实际证据。
+
+另有两个场景用来对照主线程等待时的栈：
+
+- **线程 B 持锁**。后台线程 `demo-lock-owner-B` 拿到锁后持有 6 秒。主线程 A 尝试获取同一把锁，预期可在采样中看到 `BLOCKED` 和 `MainActivity.waitForWorkerLock`。
+- **跨进程 Binder 互等**。主线程同步调用 App 私有进程 `:binder_demo` 的服务。服务交给工作线程同步回调客户端，客户端 Binder 线程向主线程投递确认消息并等待。主线程正在等远端返回，确认消息只能排队。6 秒后回调超时返回，主线程恢复。预期主线程栈中可见 `IWaitService$Stub$Proxy.requestClientAck` 和 Binder 事务调用。
+
+阻塞期间可以点击底部的「测试 UI 响应」按钮，观察点击计数何时更新。SDK 采样针对主线程，两端的调用顺序及客户端回调线程可通过 `adb logcat -s AnrTraceDemo` 核对。
+
+普通卡顿在恢复后按默认的 5 秒窗口合批写入。调试包可用以下命令列出报告：
+
+```sh
+adb shell run-as com.anr.trace.demo ls files/anr_events
+```
+
 ## 发布与接入
 
 在 SDK 项目执行下列任务，将 Release AAR、源码包和依赖元数据写入根目录下的 `build/repo`。

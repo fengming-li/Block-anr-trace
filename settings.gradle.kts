@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "AnrTrace"
-include(":anr-trace")
+include(":anr-trace", ":app")
