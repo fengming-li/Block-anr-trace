@@ -77,6 +77,16 @@ class MessageEventProtocolTest {
     }
 
     @Test
+    fun `formatter prints one at prefix for current and legacy stack frames`() {
+        val frames = listOf("at java.lang.Thread.sleep(Native Method)", "MainWork.run(MainWork.kt:42)")
+        val snapshot = AnrSnapshot(SnapshotReason.BLOCK_SUSPECT, 100L, 200L)
+            .withSamples(listOf(ThreadSnapshot(1, "main", "TIMED_WAITING", stack = frames)))
+
+        val lines = SnapshotFormatter.format(snapshot).lineSequence().filter { it.startsWith("    ") }.toList()
+        assertEquals(listOf("    at java.lang.Thread.sleep(Native Method)", "    at MainWork.run(MainWork.kt:42)"), lines)
+    }
+
+    @Test
     fun `serialized message event uses only simplified fields`() {
         val json = MessageEvent(
             seq = 1L,

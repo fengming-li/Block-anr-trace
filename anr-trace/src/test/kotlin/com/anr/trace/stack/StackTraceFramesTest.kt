@@ -7,9 +7,17 @@ class StackTraceFramesTest {
 
     @Test
     fun `keeps all frames of a short stack`() {
-        val stack = stackTrace(3)
+        val stack = arrayOf(
+            StackTraceElement("java.lang.Thread", "sleep", null, -2),
+            StackTraceElement("MainWork", "run", "MainWork.kt", 42),
+            StackTraceElement("Caller", "call", null, -1),
+        )
 
-        assertEquals(stack.map { it.toString() }, StackTraceFrames.toSnapshotStack(stack))
+        assertEquals(listOf(
+            "at java.lang.Thread.sleep(Native Method)",
+            "at MainWork.run(MainWork.kt:42)",
+            "at Caller.call(Unknown Source)",
+        ), StackTraceFrames.toSnapshotStack(stack))
     }
 
     @Test
@@ -17,7 +25,7 @@ class StackTraceFramesTest {
         val stack = stackTrace(150)
 
         assertEquals(
-            stack.map { it.toString() },
+            stack.map { "at $it" },
             StackTraceFrames.toSnapshotStack(stack),
         )
     }
@@ -30,7 +38,7 @@ class StackTraceFramesTest {
         val result = StackTraceFrames.toSnapshotStack(stack)
 
         assertEquals(stack.size, result.size)
-        assertEquals(stack.map { it.toString() }, result)
+        assertEquals(stack.map { "at $it" }, result)
     }
 
     private fun stackTrace(size: Int): Array<StackTraceElement> =

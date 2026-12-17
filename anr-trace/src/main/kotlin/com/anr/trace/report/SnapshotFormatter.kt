@@ -84,7 +84,9 @@ internal object SnapshotFormatter {
                     (if (thread.boundMessageId != 0L) " boundMsg=${thread.boundMessageId}" else "") +
                     " ---"
             )
-            thread.stack.take(STACK_LIMIT).forEach { appendLine("    at $it") }
+            thread.stack.take(STACK_LIMIT).forEach { frame ->
+                appendLine("    at ${frame.removePrefix("at ")}")
+            }
             if (thread.stack.size > STACK_LIMIT) {
                 appendLine("    ... ${thread.stack.size - STACK_LIMIT} more")
             }

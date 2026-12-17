@@ -57,7 +57,7 @@ class ThreadDumperTest {
         assertEquals(13L, first.schedRunning)
         assertEquals(14L, first.schedRunnableWait)
         assertEquals(7L, first.boundMessageId)
-        assertEquals(mainStack.map { it.toString() }, first.stack)
+        assertEquals(listOf("at MainWork.run(MainWork.kt:42)"), first.stack)
         assertEquals(100L, first.captureUptime)
         assertEquals(1_000L, first.captureWallTime)
     }
@@ -129,7 +129,7 @@ class ThreadDumperTest {
             .dumpMainThread(boundMessageId = 9)
         assertEquals(1, mainReads)
         assertEquals(9L, sample.boundMessageId)
-        assertEquals(mainStack.map { it.toString() }, sample.stack)
+        assertEquals(listOf("at MainWork.run(MainWork.kt:42)"), sample.stack)
     }
 
     @Test
@@ -142,6 +142,6 @@ class ThreadDumperTest {
         assertEquals(2, mainReads)
         assertEquals(10L, initial.boundMessageId)
         assertEquals(initial.boundMessageId, next.boundMessageId)
-        assertEquals(mainStack.map { it.toString() }, next.stack)
+        assertEquals(listOf("at MainWork.run(MainWork.kt:42)"), next.stack)
     }
 }

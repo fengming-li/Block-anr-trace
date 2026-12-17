@@ -36,13 +36,13 @@ class BlockStackSamplesTest {
         ))
         val enriched = BlockMethodTraceAnalyzer.enrich(event(snapshot)).snapshots.single()
         val restored = Gson().fromJson(enriched.toJson(), AnrSnapshot::class.java)
-        assertEquals(frames.map { it.toString() }, restored.stackTable.single().frames)
+        assertEquals(frames.map { "at $it" }, restored.stackTable.single().frames)
         assertEquals(2, restored.samples.size)
         val trace = restored.methodTraces.single()
         assertEquals(1, trace.methodTrace.size)
         assertTrue(trace.methodTrace.all { it.duration == 350L && it.sampleCount == 2 })
         assertTrue(trace.methodTrace.all { it.firstSample == 0 && it.lastSample == 1 })
-        assertEquals(frames.first().toString(), trace.methodTrace.single().frame)
+        assertEquals("at ${frames.first()}", trace.methodTrace.single().frame)
         val json = JsonParser.parseString(enriched.toJson()).asJsonObject
         assertFalse(json.getAsJsonArray("stackTable")[0].asJsonObject.has("truncated"))
         val rawJson = JsonParser.parseString(thread(0, *converted.toTypedArray()).toJson()).asJsonObject

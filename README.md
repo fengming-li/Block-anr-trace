@@ -1,53 +1,30 @@
 # AnrTrace
 
-AnrTrace 是 Android 主线程卡顿和 ANR 采集库。核心模块为 `:anr-trace`，包含消息时间线、渐进抓栈、栈去重、方法耗时估算、SIGQUIT 监控及历史 ANR 回捞。报告保存在应用私有目录，由宿主选择读取、上报和清理方式。
+AnrTrace 是用于定位 Android 主线程卡顿和 ANR 的 SDK。它把主线程正在处理的消息与当时的 Java 调用栈关联起来，帮助开发者查到耗时方法、等锁位置和同步 Binder 调用点。遇到 ANR 时，可以把这些现场与系统确认依据、进程退出后留存的线程 trace 对照。
 
-## 构建
+## 能定位哪些问题
 
-使用 Android Studio 打开本目录。准备 JDK 21 或兼容版本、Android SDK 37、NDK 28.2.13676358、CMake 3.22.1，并通过 ANDROID_HOME 或本机 local.properties 指定 Android SDK。最低支持 API 26，Native 库支持 arm64-v8a 和 armeabi-v7a。
+| 问题 | 从报告中看什么 |
+| --- | --- |
+| 单条消息执行过久 | 在时间线找到耗时的消息，查看多次采样中反复出现的调用，例如主线程上的计算或同步 I/O。`methodTraces` 给出连续命中同一栈顶的采样跨度，可用于估算耗时。 |
+| 连续多条慢消息 | 按 `messageId` 分别查看每次分发的耗时和调用栈，找出哪些回调连续占用了主线程。 |
+| 短消息堆积 | 同步探针排队超时会生成 `QUEUE_DELAY` 报告。结合时间线中 `WINDOW` 的消息数、采样时正在执行的消息及可读取的待处理队列，判断主线程是否在连续处理大量短任务。 |
+| 锁竞争、线程等待 | 主线程样本中的 `BLOCKED` 可帮助定位进入同步块时的等锁位置。`WAITING`、`TIMED_WAITING` 配合 `wait`、`await` 等栈帧可定位显式等待点。要追查持锁线程，可对照系统留存的线程 trace。 |
+| 同步 Binder 调用阻塞 | 从主线程栈中的 Binder 代理方法向调用方回溯，定位发起同步调用的业务代码。若要确认跨进程互等，还需结合服务端线程栈或回调日志核对等待关系。 |
+| 主线程就绪但迟迟得不到 CPU | 设备允许读取调度统计时，可比较相邻样本中 `schedRunning` 和 `schedRunnableWait` 的增量，查看这段时间主线程实际运行了多久、在就绪队列等了多久。 |
 
-```sh
-./gradlew :anr-trace:testDebugUnitTest :anr-trace:assembleRelease
-```
+## 如何定位一次 ANR
 
-## 运行演示 App
+1. **确认触发依据。** 在 `reportKind = ANR` 的报告里查看 `events[].confirmSource`。SDK 收到外部 `SIGQUIT` 后，若发现主队列队首已超时，或查到本进程处于 `NOT_RESPONDING`，就记录实时 ANR。系统摘要可用时，`systemAnrInfo.shortMsg` 和 `longMsg` 提供系统记录的原因和上下文。
+2. **找到当时执行的代码。** 如果信号关联到了已采样的主线程消息，用同一 `eventId` 找到对应的 BLOCK 记录。用 `messageId` 匹配 `samples[].boundMessageId`，再用样本的 `stackId` 到 `stackTable` 查完整栈。例如，多个样本都停在同一 Binder 代理方法时，沿栈找到第一个业务调用方，就能定位是哪段代码在主线程同步等返回。
+3. **补看其他线程。** Android 11（API 30）及以上可在应用后续启动时通过 `ApplicationExitInfo` 回捞历史 ANR。打开 `reportKind = ANR_EXIT` 的报告，查看 `exitInfo` 和 `trace.status`。系统保留了 ART trace 时，可在 `trace.text` 中对照其他线程的栈。若 `events[].associationStatus` 为 `MATCHED_ART_TIME`，该历史报告与实时报告共用同一 `eventId`。
 
-`:app` 使用 Jetpack Compose 构建演示页，直接依赖本地的 `:anr-trace`，在 `DemoApplication.onCreate()` 中初始化 `AnrMonitor`。可以在 Android Studio 中运行 `app`，也可以在连接 ARM 设备后执行：
+## 卡顿报告怎么看
 
-```sh
-./gradlew :app:installDebug
-adb shell am start -n com.anr.trace.demo/.MainActivity
-```
+- **消息执行超时。** 一次分发达到 `stuckThresholdMs`（默认 300 ms）时开始采主线程栈，持续卡顿时渐进补抓。普通卡顿恢复后默认按 5 秒窗口合并到 `BLOCK_BATCH`。批次中的 `messages`、`samples` 和 `stackTable` 可用于还原同一条消息执行期间的栈变化。
+- **消息排队超时。** `queueDelayThresholdMs` 同时决定同步探针的投递周期和超时阈值，默认 5 秒，设为 0 或负数可关闭。探针到期仍在排队时采一次现场，单独写入 `Block-Delay-<事件ID>.json`，沿用普通 BLOCK 的采样率和启动配额。连续超时只采一次，检测到探针已执行后可记录下一次阻塞。
 
-页面提供单条消息阻塞 2 秒、单条消息阻塞 10 秒，以及连续 3 条消息各阻塞 2 秒。每条消息都在主线程独立分发。页面会显示监控回调的事件类型及 ID，可用该 ID 核对 JSON 报告。10 秒场景可用于观察长卡顿，系统 ANR 的确认取决于设备上的实际证据。
-
-另有两个场景用来对照主线程等待时的栈：
-
-- **线程 B 持锁**。后台线程 `demo-lock-owner-B` 拿到锁后持有 6 秒。主线程 A 尝试获取同一把锁，预期可在采样中看到 `BLOCKED` 和 `MainActivity.waitForWorkerLock`。
-- **跨进程 Binder 互等**。主线程同步调用 App 私有进程 `:binder_demo` 的服务。服务交给工作线程同步回调客户端，客户端 Binder 线程向主线程投递确认消息并等待。主线程正在等远端返回，确认消息只能排队。6 秒后回调超时返回，主线程恢复。预期主线程栈中可见 `IWaitService$Stub$Proxy.requestClientAck` 和 Binder 事务调用。
-
-阻塞期间可以点击底部的「测试 UI 响应」按钮，观察点击计数何时更新。SDK 采样针对主线程，两端的调用顺序及客户端回调线程可通过 `adb logcat -s AnrTraceDemo` 核对。
-
-**消息洪峰**的两种模式均处理 100 项任务，每项模拟耗时 100 ms，总工作量约 10 秒。
-
-- 「主线程洪峰」一次性投递 100 条独立消息。主线程每处理完一条就交回 Looper，输入有机会在任务之间被处理。
-- 「后台处理洪峰」在后台依次完成相同的工作，UI 消费进度时只取最新完成数。
-
-底部按钮的点击回调会更新计数并弹出带有点击序号的 Toast。按钮下方的延迟记录从触摸抬起到按钮收到事件的耗时，触摸回调自身的执行时间另计。
-
-普通卡顿在恢复后按默认的 5 秒窗口合批写入。调试包可用以下命令列出报告：
-
-```sh
-adb shell run-as com.anr.trace.demo ls files/anr_events
-```
-
-初始化后，`StuckDetector` 的 `anr-detector` 线程立即向主线程投递第一条普通同步消息，之后每隔
-`AnrMonitorConfig.queueDelayThresholdMs` 检查上一条并投递下一条。这个配置同时决定投递周期和超时阈值，默认 5 秒，小于等于 0 时关闭探针。
-上一条仍在排队时，首次超时采一次主线程栈及消息时间线，异步写入 `Block-Delay-<事件ID>.json`，沿用普通 BLOCK 的采样率和启动配额。
-每轮用新探针替换仍在排队的旧探针。连续超时只报告一次，观察到探针已执行后才重新开始判定下一次阻塞。
-文件的 `reportKind` 为 `BLOCK`，`events[].confirmSource` 为 `QUEUE_DELAY`。顶层 `queueDelay` 记录基于
-`SystemClock.uptimeMillis()` 的计划投递时刻和超时检查时刻，`delayMs` 表示检查时已等待的时长。
-主线程收到探针时只标记已执行，投递节拍由检测线程驱动。
+例如，`reportKind = BLOCK` 且 `events[].confirmSource = QUEUE_DELAY` 表示**主队列中的同步探针等到了阈值**。先用 `queueDelay.observedUptime - queueDelay.scheduledUptime` 算出检查时已等待的毫秒数，再看 `snapshots[].messages` 和主线程栈，判断这段时间是一条长消息占用主线程，还是多条短消息连续执行。
 
 ## 发布与接入
 
@@ -79,7 +56,7 @@ dependencies {
 }
 ```
 
-## 初始化
+### 初始化
 
 在主进程 Application.onCreate 中尽早调用。多进程应用由宿主先判断当前进程。若宿主已通过插件自动初始化，跳过手动调用。
 
@@ -95,7 +72,37 @@ class DemoApplication : Application() {
 }
 ```
 
-宿主可在后台线程调用 `AnrMonitor.pendingEventFiles()` 获取报告，通过 `AnrMonitor.deleteEventFile(file)` 删除已处理的文件。Android 11 及以上版本可在后续启动时回捞系统留存的历史 ANR 信息。方法耗时来自采样时间差，仅用于估算。
+报告保存在应用私有目录 `files/anr_events/`。宿主可在后台线程调用 `AnrMonitor.pendingEventFiles()` 获取文件列表，自行读取或上报后，再用 `AnrMonitor.deleteEventFile(file)` 删除已处理的文件。
+
+## 本地构建与验证
+
+SDK 最低支持 API 26，Native 库支持 `arm64-v8a` 和 `armeabi-v7a`。从源码构建需准备 JDK 21 或兼容版本、Android SDK 37、NDK 28.2.13676358 和 CMake 3.22.1，并通过 `ANDROID_HOME` 或 `local.properties` 指定 Android SDK。
+
+```sh
+./gradlew :anr-trace:testDebugUnitTest :anr-trace:assembleRelease
+```
+
+<details>
+<summary>在设备上验证队列延迟报告（含截图）</summary>
+
+连接 ARM 设备，安装并启动仓库内的示例应用。
+
+```sh
+./gradlew :app:installDebug
+adb shell am start -n com.anr.trace.demo/.MainActivity
+```
+
+选择「主线程洪峰」。图中 100 条消息各执行约 100 ms，整批耗时 10.159 秒，最近事件为 `BLOCK · QUEUE_DELAY`。可用页面上的事件 ID 在报告目录中找到本次采样。
+
+<p align="center">
+  <a href="docs/images/main-queue-flood.png"><img src="docs/images/main-queue-flood.png" width="320" alt="主线程处理完 100 条短消息后显示 BLOCK · QUEUE_DELAY 及对应事件 ID"></a>
+</p>
+
+```sh
+adb shell run-as com.anr.trace.demo ls files/anr_events
+```
+
+</details>
 
 ## 版本维护
 
