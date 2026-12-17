@@ -21,4 +21,9 @@
     <string name="event_empty">尚未收到事件</string>
     <string name="event_summary">%1$s · 事件 ID %2$s</string>
     <string name="test_ui_response">测试 UI 响应 · 已处理 %1$d 次点击</string>
+    <string name="ui_response_toast">测试按钮已响应第 %1$d 次点击</string>
+    <string name="touch_dispatch_delay">最近抬手到按钮收到：%1$d ms</string>
+    <string name="flood_main">主线程洪峰 · %1$d 条 × %2$d ms</string>
+    <string name="flood_progress">洪峰进度 · 已完成 %1$d / %2$d 条</string>
+    <string name="flood_done">洪峰结束 · 已完成 %1$d 条，共耗时 %2$d ms</string>
 </resources>

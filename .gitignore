@@ -3,6 +3,7 @@
 .idea/
 *.iml
 local.properties
+/gradle/publish-nexus.init.gradle
 build/
 .cxx/
 .externalNativeBuild/
