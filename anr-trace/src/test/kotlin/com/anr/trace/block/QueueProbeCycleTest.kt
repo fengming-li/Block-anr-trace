@@ -13,7 +13,8 @@ class QueueProbeCycleTest {
         assertNull(cycle.observe(5_999))
         val evidence = requireNotNull(cycle.observe(6_000))
         assertEquals(1_000L, evidence.scheduledUptime)
-        assertEquals(5_000L, evidence.delayMs)
+        assertEquals(6_000L, evidence.observedUptime)
+        assertEquals(5_000L, evidence.thresholdMs)
         cycle.next(6_000)
         first.run()
         assertNull(cycle.observe(11_000))
@@ -32,7 +33,8 @@ class QueueProbeCycleTest {
         cycle.next(2_000).run()
         assertNull(cycle.observe(12_000))
         cycle.next(12_000)
-        assertEquals(7_000L, requireNotNull(cycle.observe(19_000)).delayMs)
+        val evidence = requireNotNull(cycle.observe(19_000))
+        assertEquals(7_000L, evidence.observedUptime - evidence.scheduledUptime)
         assertNull(cycle.observe(20_000))
     }
 }

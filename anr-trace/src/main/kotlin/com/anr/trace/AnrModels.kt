@@ -59,13 +59,12 @@ enum class SnapshotReason {
     QUEUE_DELAY,
 }
 
-/** 所有时刻均为 uptimeMillis。delayMs 是超时检查时探针已经等待的时长。 */
+/** 投递和检查时刻均取自 uptimeMillis，两者之差为检查时探针已等待的毫秒数。 */
 @Keep
 data class QueueDelayEvidence(
     val scheduledUptime: Long,
     val observedUptime: Long,
     val thresholdMs: Long,
-    val delayMs: Long,
 )
 
 /** 确认来源。 */

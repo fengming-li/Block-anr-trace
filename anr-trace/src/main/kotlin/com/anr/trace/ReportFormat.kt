@@ -82,7 +82,7 @@ internal fun HistoricalAnrReport.asReport() = SingleEventReport(
 private fun reportFile(directory: File, kind: String, id: String): File {
     // 进程名已在 JSON 中，文件名只保留内容前缀和事件 ID 或批次 ID。
     val prefix = when (kind) {
-        "ANR" -> "ANR-CPU-Info"
+        "ANR" -> "ANR-CPUInfo"
         "ANR_EXIT" -> "ANR-EXIT-SystemInfo"
         else -> kind
     }

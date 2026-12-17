@@ -22,7 +22,7 @@ class BlockEventStorageTest {
         val ordinary = AnrEvent("ordinary", "test", AnrState.BLOCK, ConfirmSource.NONE)
         val delayed = ordinary.copy(
             eventId = "probe", confirmSource = ConfirmSource.QUEUE_DELAY,
-            queueDelay = QueueDelayEvidence(1_000, 6_000, 5_000, 5_000),
+            queueDelay = QueueDelayEvidence(1_000, 6_000, 5_000),
         )
         val file = dir.resolve("Block-Delay-probe.json")
         fun drain() {
@@ -40,9 +40,11 @@ class BlockEventStorageTest {
             val event = initial.getAsJsonArray("events").single().asJsonObject
             assertFalse(event.has("blockReason"))
             assertEquals("QUEUE_DELAY", event["confirmSource"].asString)
-            assertFalse(initial.getAsJsonObject("queueDelay").has("dispatchedUptime"))
-
-            assertEquals(5_000L, initial.getAsJsonObject("queueDelay")["delayMs"].asLong)
+            val evidence = initial.getAsJsonObject("queueDelay")
+            assertEquals(setOf("scheduledUptime", "observedUptime", "thresholdMs"), evidence.keySet())
+            assertEquals(1_000L, evidence["scheduledUptime"].asLong)
+            assertEquals(6_000L, evidence["observedUptime"].asLong)
+            assertEquals(5_000L, evidence["thresholdMs"].asLong)
             blocks.enqueueOrdinary(delayed.copy(eventId = "over-quota"))
             drain()
             assertEquals(listOf(file), dir.listFiles()!!.toList())

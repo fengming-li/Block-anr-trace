@@ -81,6 +81,6 @@ internal class QueueProbeCycle(private val thresholdMs: Long) {
         val delay = now - previous.scheduled
         if (reported || delay < thresholdMs) return null
         reported = true
-        return QueueDelayEvidence(previous.scheduled, now, thresholdMs, delay)
+        return QueueDelayEvidence(previous.scheduled, now, thresholdMs)
     }
 }

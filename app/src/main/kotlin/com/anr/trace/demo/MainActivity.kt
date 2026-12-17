@@ -43,7 +43,6 @@ import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.lifecycleScope
 import com.anr.trace.AnrEvent
 import com.anr.trace.AnrMonitor
 import com.anr.trace.ConfirmSource
@@ -98,10 +97,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startFlood(flood: MessageFlood) {
+    private fun startFlood() {
         startAfterFrame(getString(R.string.flood_progress, 0, MessageFlood.COUNT)) {
             val start = SystemClock.uptimeMillis()
-            flood.start(mainHandler, lifecycleScope) { completed ->
+            MessageFlood.start(mainHandler) { completed ->
                 if (completed == MessageFlood.COUNT) {
                     finishScenario(getString(R.string.flood_done, completed, SystemClock.uptimeMillis() - start))
                 } else {
@@ -175,7 +174,7 @@ private fun BlockSimulationScreen(
     status: String?,
     latestEvent: String?,
     onRun: (BlockScenario) -> Unit,
-    onFlood: (MessageFlood) -> Unit,
+    onFlood: () -> Unit,
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -191,12 +190,11 @@ private fun BlockSimulationScreen(
                         onRun(scenario)
                     }
                 }
-                MessageFlood.entries.forEach { flood ->
-                    val label = stringResource(flood.label, MessageFlood.COUNT, MessageFlood.WORK_MS)
-                    ScenarioButton(label, enabled = !running) {
-                        onFlood(flood)
-                    }
-                }
+                ScenarioButton(
+                    label = stringResource(R.string.flood_main, MessageFlood.COUNT, MessageFlood.WORK_MS),
+                    enabled = !running,
+                    onClick = onFlood,
+                )
                 Text(status ?: stringResource(R.string.status_idle), style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(16.dp))
                 ElevatedCard(modifier = Modifier.fillMaxWidth()) {
