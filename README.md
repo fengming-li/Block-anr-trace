@@ -41,13 +41,13 @@ adb shell am start -n com.anr.trace.demo/.MainActivity
 adb shell run-as com.anr.trace.demo ls files/anr_events
 ```
 
-初始化后，`StuckDetector` 的 `anr-detector` 线程默认每 2 秒向主线程投递一条普通同步消息，同时最多一条在途。可用
-`AnrMonitorConfig.queueProbeIntervalMs` 和 `queueDelayThresholdMs` 调整间隔及延迟阈值，任一值小于等于 0 即关闭探针。
-主线程等待达到默认 5 秒阈值时，StuckDetector 单独采一次主线程栈及消息时间线，异步写入
-`Block-Delay-<事件ID>.json`，沿用普通 BLOCK 的采样率和启动配额。持续积压期间，同一条探针只报告一次。
+初始化后，`StuckDetector` 的 `anr-detector` 线程立即向主线程投递第一条普通同步消息，之后每隔
+`AnrMonitorConfig.queueDelayThresholdMs` 检查上一条并投递下一条。这个配置同时决定投递周期和超时阈值，默认 5 秒，小于等于 0 时关闭探针。
+上一条仍在排队时，首次超时采一次主线程栈及消息时间线，异步写入 `Block-Delay-<事件ID>.json`，沿用普通 BLOCK 的采样率和启动配额。
+每轮用新探针替换仍在排队的旧探针。连续超时只报告一次，观察到探针已执行后才重新开始判定下一次阻塞。
 文件的 `reportKind` 为 `BLOCK`，`events[].confirmSource` 为 `QUEUE_DELAY`。顶层 `queueDelay` 记录基于
 `SystemClock.uptimeMillis()` 的计划投递时刻和超时检查时刻，`delayMs` 表示检查时已等待的时长。
-超时检查时探针仍在排队才采样、落盘并通知监听器一次。主线程回执只负责结束本轮探针并安排下一次投递。
+主线程收到探针时只标记已执行，投递节拍由检测线程驱动。
 
 ## 发布与接入
 

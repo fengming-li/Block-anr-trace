@@ -5,12 +5,10 @@ import android.os.Looper
 import android.os.SystemClock
 import com.anr.trace.QueueDelayEvidence
 import com.anr.trace.utils.AnrLog
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** 主线程确认探针已执行。只有检测线程的超时检查可以触发采样。 */
 internal class MainQueueDelayProbe(
     detectorLooper: Looper,
-    private val intervalMs: Long,
     private val thresholdMs: Long,
     private val onDelay: (QueueDelayEvidence) -> Unit,
 ) {
@@ -18,37 +16,37 @@ internal class MainQueueDelayProbe(
     private val main = Handler(Looper.getMainLooper())
     // 使用独立的 Handler，使 stop() 可以只撤销探针的回调。
     private val worker = Handler(detectorLooper)
+    private var cycle = QueueProbeCycle(thresholdMs)
     @Volatile private var active = false
 
-    fun start() {
-        active = true
-        worker.post(::sendProbe)
-    }
-
     @Synchronized
-    private fun sendProbe() {
-        if (!active) return
-        val scheduled = SystemClock.uptimeMillis()
-        val probe = PendingQueueProbe(scheduled, thresholdMs)
-        val timeout = Runnable { observe(probe) }
-        val sent = main.postAtTime({
-            probe.acknowledge()
-            if (active) worker.post {
-                worker.removeCallbacks(timeout)
-                if (active) worker.postAtTime(::sendProbe, deadline(scheduled, intervalMs))
-            }
-        }, scheduled)
-        if (sent) worker.postAtTime(timeout, deadline(scheduled, thresholdMs))
+    fun start() {
+        if (active) return
+        cycle = QueueProbeCycle(thresholdMs)
+        active = true
+        worker.post(::tick)
     }
 
-    private fun deadline(start: Long, delay: Long): Long = start + delay.coerceAtMost(Long.MAX_VALUE - start)
-
-    private fun observe(probe: PendingQueueProbe) {
+    private fun tick() {
+        val evidence = scheduleNext() ?: return
         if (!active) return
-        val evidence = probe.observe(SystemClock.uptimeMillis()) ?: return
         runCatching { onDelay(evidence) }.onFailure {
             AnrLog.v("queue delay capture failed: ${it.javaClass.simpleName}")
         }
+    }
+
+    @Synchronized
+    private fun scheduleNext(): QueueDelayEvidence? {
+        if (!active) return null
+        val evidence = cycle.observe(SystemClock.uptimeMillis())
+        cycle.current?.let { if (!it.delivered) main.removeCallbacks(it) }
+        val scheduled = SystemClock.uptimeMillis()
+        if (main.postAtTime(cycle.next(scheduled), scheduled)) {
+            // 下一次检查从本次实际投递起算。检测线程晚醒时只发一条，不补发错过的轮次。
+            val deadline = scheduled + thresholdMs.coerceAtMost(Long.MAX_VALUE - scheduled)
+            worker.postAtTime(::tick, deadline)
+        }
+        return evidence
     }
 
     @Synchronized
@@ -59,17 +57,30 @@ internal class MainQueueDelayProbe(
     }
 }
 
-internal class PendingQueueProbe(private val scheduled: Long, private val thresholdMs: Long) {
-    // 主线程回执或检测线程超时，先到的一方结束本轮判定。
-    private val pending = AtomicBoolean(true)
+/** 周期状态只在检测线程推进；主线程只标记自己收到的那一条探针。 */
+internal class QueueProbeCycle(private val thresholdMs: Long) {
+    class Probe(val scheduled: Long) : Runnable {
+        @Volatile var delivered = false
+            private set
 
-    fun acknowledge() {
-        pending.set(false)
+        override fun run() { delivered = true }
     }
 
+    var current: Probe? = null
+        private set
+    private var reported = false
+
+    fun next(scheduled: Long): Probe = Probe(scheduled).also { current = it }
+
     fun observe(now: Long): QueueDelayEvidence? {
-        val delay = now - scheduled
-        if (delay < thresholdMs || !pending.compareAndSet(true, false)) return null
-        return QueueDelayEvidence(scheduled, now, thresholdMs, delay)
+        val previous = current ?: return null
+        if (previous.delivered) {
+            reported = false
+            return null
+        }
+        val delay = now - previous.scheduled
+        if (reported || delay < thresholdMs) return null
+        reported = true
+        return QueueDelayEvidence(previous.scheduled, now, thresholdMs, delay)
     }
 }

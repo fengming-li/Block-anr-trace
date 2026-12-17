@@ -89,9 +89,9 @@ internal class StuckDetector(
         thread = worker
         handler = Handler(worker.looper)
         scheduleTimeoutAt(SystemClock.uptimeMillis())
-        if (config.queueProbeIntervalMs > 0 && config.queueDelayThresholdMs > 0) {
+        if (config.queueDelayThresholdMs > 0) {
             queueProbe = MainQueueDelayProbe(
-                worker.looper, config.queueProbeIntervalMs, config.queueDelayThresholdMs,
+                worker.looper, config.queueDelayThresholdMs,
                 onDelay = ::captureQueueDelay,
             )
             queueProbe?.start()
