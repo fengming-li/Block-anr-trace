@@ -13,6 +13,20 @@ AnrTrace 是用于定位 Android 主线程卡顿和 ANR 的 SDK。它把主线�
 | 同步 Binder 调用阻塞 | 从主线程栈中的 Binder 代理方法向调用方回溯，定位发起同步调用的业务代码。若要确认跨进程互等，还需结合服务端线程栈或回调日志核对等待关系。 |
 | 主线程就绪但迟迟得不到 CPU | 设备允许读取调度统计时，可比较相邻样本中 `schedRunning` 和 `schedRunnableWait` 的增量，查看这段时间主线程实际运行了多久、在就绪队列等了多久。 |
 
+### 在设备上验证队列延迟报告（含截图）
+
+下图记录了一次短消息堆积。主线程连续处理了 100 条消息，每条约 100 ms，整批耗时 10.159 秒。「最近监控事件」显示 `BLOCK · QUEUE_DELAY`。
+
+<p align="center">
+  <a href="docs/images/main-queue-flood.png"><img src="docs/images/main-queue-flood.png" width="360" alt="主线程处理 100 条短消息耗时 10.159 秒，最近监控事件显示 BLOCK · QUEUE_DELAY"></a>
+</p>
+
+开启队列延迟探针后，选择「主线程洪峰」。出现 `BLOCK · QUEUE_DELAY` 时，用页面上的事件 ID 在报告目录中找到本次采样。
+
+```sh
+adb shell run-as com.anr.trace.demo ls files/anr_events
+```
+
 ## 如何定位一次 ANR
 
 1. **确认触发依据。** 在 `reportKind = ANR` 的报告里查看 `events[].confirmSource`。SDK 收到外部 `SIGQUIT` 后，若发现主队列队首已超时，或查到本进程处于 `NOT_RESPONDING`，就记录实时 ANR。系统摘要可用时，`systemAnrInfo.shortMsg` 和 `longMsg` 提供系统记录的原因和上下文。
@@ -81,28 +95,6 @@ SDK 最低支持 API 26，Native 库支持 `arm64-v8a` 和 `armeabi-v7a`。从�
 ```sh
 ./gradlew :anr-trace:testDebugUnitTest :anr-trace:assembleRelease
 ```
-
-<details>
-<summary>在设备上验证队列延迟报告（含截图）</summary>
-
-连接 ARM 设备，安装并启动仓库内的示例应用。
-
-```sh
-./gradlew :app:installDebug
-adb shell am start -n com.anr.trace.demo/.MainActivity
-```
-
-选择「主线程洪峰」。图中 100 条消息各执行约 100 ms，整批耗时 10.159 秒，最近事件为 `BLOCK · QUEUE_DELAY`。可用页面上的事件 ID 在报告目录中找到本次采样。
-
-<p align="center">
-  <a href="docs/images/main-queue-flood.png"><img src="docs/images/main-queue-flood.png" width="320" alt="主线程处理完 100 条短消息后显示 BLOCK · QUEUE_DELAY 及对应事件 ID"></a>
-</p>
-
-```sh
-adb shell run-as com.anr.trace.demo ls files/anr_events
-```
-
-</details>
 
 ## 版本维护
 
