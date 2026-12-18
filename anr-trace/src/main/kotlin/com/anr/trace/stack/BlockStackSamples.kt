@@ -26,6 +26,10 @@ data class StackSample(
     val boundMessageId: Long = 0L,
     val captureUptime: Long? = null,
     val captureWallTime: Long? = null,
+    /** postAtTime 的目标时刻；不等于这条消息开始的时刻。 */
+    val timeoutDueUptime: Long? = null,
+    /** 同一次 handleTimeout 的入口时刻；非 timeout 样本和旧报告没有该字段。 */
+    val timeoutEnteredUptime: Long? = null,
 ) {
     // Gson 读精简样本时需初始化缺失的主线程名，避免 copy 或还原时收到 null。
     private constructor() : this(0, 0, "main", "UNKNOWN")
@@ -36,6 +40,7 @@ data class StackSample(
         schedRunnableWait = schedRunnableWait,
         stack = entry.frames, boundMessageId = boundMessageId,
         captureUptime = captureUptime, captureWallTime = captureWallTime,
+        timeoutDueUptime = timeoutDueUptime, timeoutEnteredUptime = timeoutEnteredUptime,
     )
 }
 

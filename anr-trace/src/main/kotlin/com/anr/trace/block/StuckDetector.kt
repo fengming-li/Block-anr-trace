@@ -49,6 +49,8 @@ internal class StuckDetector(
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
     private var queueProbe: MainQueueDelayProbe? = null
+    // 保存当前排队任务的绝对截止点，不记录每轮检查历史。
+    @Volatile private var timeoutDueUptime = 0L
 
     @Volatile
     private var running: Boolean = false
@@ -119,15 +121,16 @@ internal class StuckDetector(
     }
 
     private fun handleTimeout() {
+        val enteredAt = SystemClock.uptimeMillis()
+        val dueAt = timeoutDueUptime
         val request = pendingAnr.current
         var nextCheckUptime = 0L
         runStuckCheck(
             isRunning = { running },
             executeAction = {
-                val now = SystemClock.uptimeMillis()
                 val currentMessageId = timeline.boundMessageIdForCapture()
                 val decision = StuckCheckPolicy.decide(
-                    nowUptime = now,
+                    nowUptime = enteredAt,
                     currentMessageId = currentMessageId,
                     currentTargetUptime = timeline.stuckTargetUptime,
                     suspectMessageId = suspectState?.messageId ?: 0L,
@@ -144,12 +147,12 @@ internal class StuckDetector(
                     }
                     StuckCheckAction.WAIT, StuckCheckAction.ALIGN_TARGET -> Unit
                     StuckCheckAction.ENTER_SUSPECT -> {
-                        enterSuspect(currentMessageId)
+                        enterSuspect(currentMessageId, dueAt, enteredAt)
                         nextCheckUptime = nextStackCheckUptime()
                     }
                     // 达到样本上限仍需检查恢复，不能停止检查链。
                     StuckCheckAction.SAMPLE_SUSPECT -> {
-                        sampleSuspectStack(currentMessageId)
+                        sampleSuspectStack(currentMessageId, dueAt, enteredAt)
                         nextCheckUptime = nextStackCheckUptime()
                     }
                     StuckCheckAction.FINISH_BLOCK -> finishBlock()
@@ -182,6 +185,7 @@ internal class StuckDetector(
 
     private fun scheduleTimeoutAt(targetUptime: Long) {
         if (!running || targetUptime <= 0L) return
+        timeoutDueUptime = targetUptime
         handler?.postAtTime(timeoutCommand, targetUptime)
     }
 
@@ -214,10 +218,10 @@ internal class StuckDetector(
         emitBlock(messageId, onConfirmedBlock, "ANR confirmed", confirmSource = source)
     }
 
-    private fun enterSuspect(messageId: Long) {
+    private fun enterSuspect(messageId: Long, dueAt: Long, enteredAt: Long) {
         if (completionGate.isCompleted(messageId)) return
         val samples = BlockStackBuffer()
-        val initialSnapshot = capturer.capture(SnapshotReason.BLOCK_SUSPECT, samples)
+        val initialSnapshot = capturer.capture(SnapshotReason.BLOCK_SUSPECT, samples, dueAt, enteredAt)
         suspectState = SuspectState(
             eventId = reportIds.eventIdForMessage(messageId),
             messageId = messageId,
@@ -227,13 +231,13 @@ internal class StuckDetector(
         AnrLog.v("enter SUSPECT, messageId=$messageId")
     }
 
-    private fun sampleSuspectStack(currentMessageId: Long) {
+    private fun sampleSuspectStack(currentMessageId: Long, dueAt: Long, enteredAt: Long) {
         val state = suspectState ?: return
         if (state.messageId != currentMessageId) return
         if (state.supplementalSampleCount >= config.maxSuspectStackSamples) return
         val stack = capturer.captureMainStackOnly()
         if (stack.boundMessageId == state.messageId) {
-            state.samples.add(stack)
+            state.samples.add(stack, dueAt, enteredAt)
             // 去重只减少内容，重复命中仍计入采样上限，避免无限累积时间点。
             state.supplementalSampleCount++
         }

@@ -205,6 +205,9 @@ data class ThreadSnapshot(
      * 用来报告档次卡顿，堆栈的现场时间.
      */
     val captureWallTime: Long? = null,
+    /** 仅属于 timeout 检查所产生的样本：任务计划执行和实际进入的 uptime（ms）。 */
+    val timeoutDueUptime: Long? = null,
+    val timeoutEnteredUptime: Long? = null,
 )
 
 /** 当前正在执行的消息；只暴露原始 Printer 内容，不解析系统字符串。 */

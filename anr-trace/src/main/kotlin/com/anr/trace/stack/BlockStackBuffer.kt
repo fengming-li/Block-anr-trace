@@ -11,7 +11,8 @@ internal class BlockStackBuffer {
     private val observations = ArrayList<StackSample>()
     val size: Int get() = observations.size
 
-    fun add(thread: ThreadSnapshot) {
+    fun add(thread: ThreadSnapshot, timeoutDueUptime: Long? = thread.timeoutDueUptime,
+            timeoutEnteredUptime: Long? = thread.timeoutEnteredUptime) {
         val id = intern(thread.stack)
         observations.add(StackSample(
             stackId = id, tid = thread.tid, name = thread.name,
@@ -20,6 +21,7 @@ internal class BlockStackBuffer {
             schedRunnableWait = thread.schedRunnableWait,
             boundMessageId = thread.boundMessageId,
             captureUptime = thread.captureUptime, captureWallTime = thread.captureWallTime,
+            timeoutDueUptime = timeoutDueUptime, timeoutEnteredUptime = timeoutEnteredUptime,
         ))
     }
 

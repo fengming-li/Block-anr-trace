@@ -80,7 +80,9 @@ class ThreadDumperTest {
         timeline.onDispatchStart("work", 10)
         val capturer = SnapshotCapturer(config, timeline, dumper()) { 100L }
         val samples = BlockStackBuffer()
-        val initial = capturer.capture(SnapshotReason.BLOCK_SUSPECT, samples)
+        val initial = capturer.capture(SnapshotReason.BLOCK_SUSPECT, samples, 80L, 95L)
+        assertEquals(80L, samples.samples().single().timeoutDueUptime)
+        assertEquals(95L, samples.samples().single().timeoutEnteredUptime)
         assertEquals(1, samples.size)
         assertEquals(1, mainReads)
         assertEquals(1, procReads)

@@ -60,12 +60,13 @@ internal class SnapshotCapturer(
     private val threadDumper: ThreadDumper = ThreadDumper(),
     private val uptimeMillis: () -> Long = SystemClock::uptimeMillis,
 ) {
-    fun capture(reason: SnapshotReason, samples: BlockStackBuffer): AnrSnapshot {
+    fun capture(reason: SnapshotReason, samples: BlockStackBuffer,
+                timeoutDueUptime: Long? = null, timeoutEnteredUptime: Long? = null): AnrSnapshot {
         val startedAt = uptimeMillis()
         // 抓栈本身可能耗时，墙钟必须与完整快照起点一起读取，避免两个时钟错位。
         val startedWallTime = System.currentTimeMillis()
         // 首采与补抓共用同一字典，避免为首帧构造线程列表再复制、清空快照。
-        samples.add(captureMainStackOnly())
+        samples.add(captureMainStackOnly(), timeoutDueUptime, timeoutEnteredUptime)
         return AnrSnapshot(
             reason = reason,
             captureUptime = startedAt,

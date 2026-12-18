@@ -54,8 +54,10 @@ class BlockBatchProtocolTest {
 
     @Test
     fun `batch json preserves independent capture times for repeated stacks`() {
-        val first = stack(42L, "same-stack").copy(captureUptime = 1_000L, captureWallTime = 10_000L)
-        val second = first.copy(captureUptime = 1_300L, captureWallTime = 10_300L)
+        val first = stack(42L, "same-stack").copy(captureUptime = 1_000L, captureWallTime = 10_000L,
+            timeoutDueUptime = 700L, timeoutEnteredUptime = 990L)
+        val second = first.copy(captureUptime = 1_300L, captureWallTime = 10_300L,
+            timeoutDueUptime = 1_150L, timeoutEnteredUptime = 1_151L)
         val batch = BlockBatchBuilder.build(
             batchId = "timed-batch",
             createdWallTime = 99_000L,
@@ -69,6 +71,8 @@ class BlockBatchProtocolTest {
         assertEquals(listOf(1_000L, 1_300L), stacks.map { it.get("captureUptime").asLong })
         assertEquals(listOf(10_000L, 10_300L), stacks.map { it.get("captureWallTime").asLong })
         assertEquals(listOf(42L, 42L), stacks.map { it.get("boundMessageId").asLong })
+        assertEquals(listOf(700L, 1_150L), stacks.map { it.get("timeoutDueUptime").asLong })
+        assertEquals(listOf(990L, 1_151L), stacks.map { it.get("timeoutEnteredUptime").asLong })
         assertEquals(99_000L, json.get("createdWallTime").asLong)
         assertEquals(listOf(first, second), batch.resolveThreads())
     }
@@ -81,6 +85,10 @@ class BlockBatchProtocolTest {
 
         assertNull(batch.resolveThreads().single().captureUptime)
         assertNull(batch.resolveThreads().single().captureWallTime)
+        val sample = com.google.gson.JsonParser.parseString(batch.toJson()).asJsonObject
+            .getAsJsonArray("samples")[0].asJsonObject
+        assertFalse(sample.has("timeoutDueUptime"))
+        assertFalse(sample.has("timeoutEnteredUptime"))
     }
 
     @Test
