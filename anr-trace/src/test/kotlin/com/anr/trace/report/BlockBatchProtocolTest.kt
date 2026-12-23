@@ -6,10 +6,12 @@ import com.anr.trace.AnrSnapshot
 import com.anr.trace.AnrState
 import com.anr.trace.ConfirmSource
 import com.anr.trace.CurrentMessage
+import com.anr.trace.DetectorScheduling
 import com.anr.trace.MessageEvent
 import com.anr.trace.MessageEventType
 import com.anr.trace.SnapshotReason
 import com.anr.trace.ThreadSnapshot
+import com.anr.trace.asReport
 import com.anr.trace.stack.resolveThreads
 import com.anr.trace.stack.withSamples
 import com.anr.trace.utils.toJson
@@ -51,6 +53,21 @@ class PendingBlockBatchTest {
 }
 
 class BlockBatchProtocolTest {
+
+    @Test
+    fun `detector scheduling belongs to the affected event even without a stack`() {
+        val scheduling = DetectorScheduling(900L, 1000L, 7000L, 800L, 7004L, 120L, 4000L)
+        val block = event(emptyList(), emptyList()).copy(detectorScheduling = scheduling)
+        val normal = block.copy(eventId = "normal", detectorScheduling = null)
+        val batch = BlockBatchBuilder.build("batch", 12_000L, listOf(block, normal), -1L)
+        val events = com.google.gson.JsonParser.parseString(batch.toJson()).asJsonObject.getAsJsonArray("events")
+        val data = events[0].asJsonObject.getAsJsonObject("detectorScheduling")
+        assertEquals(4000L, data.get("deltaSchedRunnableWaitNs").asLong)
+        assertEquals(120L, data.get("deltaSchedRunningNs").asLong)
+        assertEquals(7000L, data.get("enteredUptime").asLong)
+        assertFalse(events[1].asJsonObject.has("detectorScheduling"))
+        assertEquals(scheduling, block.asReport().events.single().detectorScheduling)
+    }
 
     @Test
     fun `batch json preserves independent capture times for repeated stacks`() {

@@ -244,6 +244,18 @@ data class AnrSnapshot(
     private constructor() : this(SnapshotReason.BLOCK_SUSPECT, 0L, 0L)
 }
 
+/** anr-detector 最近一次迟到检查。时刻为 uptime  毫秒，CPU 计数增量为纳秒。 */
+@Keep
+data class DetectorScheduling(
+    val postedUptime: Long,
+    val dueUptime: Long,
+    val enteredUptime: Long,
+    val baselineUptime: Long?,
+    val observedUptime: Long,
+    val deltaSchedRunningNs: Long?,
+    val deltaSchedRunnableWaitNs: Long?,
+)
+
 /** 一次判定流程的完整结果。 */
 @Keep
 data class AnrEvent(
@@ -269,6 +281,7 @@ data class AnrEvent(
     /** 首次组装的墙钟时间，系统摘要补写时沿用，不能覆盖现场采样时刻。 */
     val createdWallTime: Long = System.currentTimeMillis(),
     val queueDelay: QueueDelayEvidence? = null,
+    val detectorScheduling: DetectorScheduling? = null,
 )
 
 /** 普通 BLOCK 的固定时间窗口批次；栈通过 boundMessageId 关联共享 messages。 */

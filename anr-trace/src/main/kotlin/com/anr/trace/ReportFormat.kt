@@ -16,6 +16,7 @@ data class ReportEvent(
     val foreground: Boolean? = null,
     val scene: String? = null,
     val associationStatus: String? = null,
+    val detectorScheduling: DetectorScheduling? = null,
 )
 
 internal fun AnrEvent.reportEvent() = ReportEvent(
@@ -25,6 +26,7 @@ internal fun AnrEvent.reportEvent() = ReportEvent(
     messageId = messageId?.takeIf { it > 0L },
     foreground = foreground,
     scene = scene,
+    detectorScheduling = detectorScheduling,
 )
 
 /** 单事件落盘模型独立于 listener，避免在事件列表中再次序列化大栈和 ART 原文。 */

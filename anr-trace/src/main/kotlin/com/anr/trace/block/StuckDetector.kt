@@ -9,6 +9,7 @@ import com.anr.trace.AnrMonitorConfig
 import com.anr.trace.AnrSnapshot
 import com.anr.trace.AnrState
 import com.anr.trace.ConfirmSource
+import com.anr.trace.DetectorScheduling
 import com.anr.trace.EventMeta
 import com.anr.trace.MessageEvent
 import com.anr.trace.QueueDelayEvidence
@@ -51,6 +52,8 @@ internal class StuckDetector(
     private var queueProbe: MainQueueDelayProbe? = null
     // 保存当前排队任务的绝对截止点，不记录每轮检查历史。
     @Volatile private var timeoutDueUptime = 0L
+    @Volatile private var timeoutPostedUptime = 0L
+    private lateinit var schedulingBaseline: DetectorSchedulingBaseline
 
     @Volatile
     private var running: Boolean = false
@@ -62,6 +65,7 @@ internal class StuckDetector(
         val snapshot: AnrSnapshot,
         val samples: BlockStackBuffer,
         var supplementalSampleCount: Int = 0,
+        var detectorScheduling: DetectorScheduling? = null,
     )
 
     private var suspectState: SuspectState? = null
@@ -75,7 +79,7 @@ internal class StuckDetector(
     private val pendingAnr = InFlightSlot<PendingAnr>()
 
     private val timeoutCommand = Runnable {
-        handleTimeout()
+        handleTimeout(scheduled = true)
     }
 
     /**
@@ -84,6 +88,7 @@ internal class StuckDetector(
     fun start() {
         if (thread != null) return
         running = true
+        schedulingBaseline = DetectorSchedulingBaseline()
         val worker = HandlerThread("anr-detector").apply {
             isDaemon = true
             start()
@@ -120,7 +125,7 @@ internal class StuckDetector(
         if (running) onEvent(event)
     }
 
-    private fun handleTimeout() {
+    private fun handleTimeout(scheduled: Boolean) {
         val enteredAt = SystemClock.uptimeMillis()
         val dueAt = timeoutDueUptime
         val request = pendingAnr.current
@@ -140,22 +145,23 @@ internal class StuckDetector(
                     currentMessageCompleted = completionGate.isCompleted(currentMessageId),
                 )
                 nextCheckUptime = decision.nextCheckUptime
+                // 首采或补抓优先占用现场时间；检测线程的 /proc 读取有自己的观测时刻。
                 when (decision.action) {
-                    StuckCheckAction.CAPTURE_ANR -> {
-                        // 请求槽保持占用直到历史收口结束，期间重复确认不再入队。
-                        captureAnr(requireNotNull(request))
+                    StuckCheckAction.ENTER_SUSPECT -> enterSuspect(currentMessageId, dueAt, enteredAt)
+                    StuckCheckAction.SAMPLE_SUSPECT -> sampleSuspectStack(currentMessageId, dueAt, enteredAt)
+                    else -> Unit
+                }
+                if (scheduled) {
+                    schedulingBaseline.observe(timeoutPostedUptime, dueAt, enteredAt)?.let {
+                        suspectState?.detectorScheduling = it
                     }
-                    StuckCheckAction.WAIT, StuckCheckAction.ALIGN_TARGET -> Unit
-                    StuckCheckAction.ENTER_SUSPECT -> {
-                        enterSuspect(currentMessageId, dueAt, enteredAt)
-                        nextCheckUptime = nextStackCheckUptime()
-                    }
-                    // 达到样本上限仍需检查恢复，不能停止检查链。
-                    StuckCheckAction.SAMPLE_SUSPECT -> {
-                        sampleSuspectStack(currentMessageId, dueAt, enteredAt)
-                        nextCheckUptime = nextStackCheckUptime()
-                    }
+                }
+                when (decision.action) {
+                    StuckCheckAction.CAPTURE_ANR -> captureAnr(requireNotNull(request))
                     StuckCheckAction.FINISH_BLOCK -> finishBlock()
+                    StuckCheckAction.ENTER_SUSPECT, StuckCheckAction.SAMPLE_SUSPECT ->
+                        nextCheckUptime = nextStackCheckUptime()
+                    StuckCheckAction.WAIT, StuckCheckAction.ALIGN_TARGET -> Unit
                 }
             },
             scheduleNext = { scheduleTimeoutAt(nextCheckUptime) },
@@ -186,6 +192,7 @@ internal class StuckDetector(
     private fun scheduleTimeoutAt(targetUptime: Long) {
         if (!running || targetUptime <= 0L) return
         timeoutDueUptime = targetUptime
+        timeoutPostedUptime = SystemClock.uptimeMillis()
         handler?.postAtTime(timeoutCommand, targetUptime)
     }
 
@@ -202,7 +209,7 @@ internal class StuckDetector(
             // 普通检查可能已抢先处理该请求，迟到的唤醒不能再次消费同一请求。
             if (pendingAnr.current !== request) return@post
             handler?.removeCallbacks(timeoutCommand)
-            timeoutCommand.run()
+            handleTimeout(scheduled = false)
         } == true
         if (!accepted) pendingAnr.clear(request)
     }
@@ -286,6 +293,7 @@ internal class StuckDetector(
         foreground = foregroundProvider(),
         snapshots = listOf(snapshot),
         meta = metaProvider(),
+        detectorScheduling = state.detectorScheduling,
     )
 
     // endregion
