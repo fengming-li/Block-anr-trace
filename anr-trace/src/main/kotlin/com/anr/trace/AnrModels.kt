@@ -244,6 +244,17 @@ data class AnrSnapshot(
     private constructor() : this(SnapshotReason.BLOCK_SUSPECT, 0L, 0L)
 }
 
+/** 正常检查刷新的基线。时间为 uptime 毫秒，运行和就绪等待时间为各线程的累计纳秒数。 */
+@Keep
+data class SchedulingBaselineSample(
+    val observedUptime: Long,
+    val lateMs: Long,
+    val detectorRunningNs: Long?,
+    val detectorWaitNs: Long?,
+    val mainRunningNs: Long?,
+    val mainWaitNs: Long?,
+)
+
 /** anr-detector 最近一次迟到检查。时刻为 uptime 毫秒，两条线程的调度增量均为纳秒。 */
 @Keep
 data class DetectorScheduling @JvmOverloads constructor(
@@ -258,6 +269,8 @@ data class DetectorScheduling @JvmOverloads constructor(
     /** 主线程在相同采样轮次之间实际运行和就绪等待 CPU 的时间。 */
     val mainThreadDeltaSchedRunningNs: Long? = null,
     val mainThreadDeltaSchedRunnableWaitNs: Long? = null,
+    /** 迟到前最近三次正常基线，按时间从早到晚排列。没有历史时省略。 */
+    val baselineHistory: List<SchedulingBaselineSample>? = null,
 )
 
 /** 一次判定流程的完整结果。 */

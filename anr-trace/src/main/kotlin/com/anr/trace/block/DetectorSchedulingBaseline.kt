@@ -3,6 +3,8 @@ package com.anr.trace.block
 import android.os.Process
 import android.os.SystemClock
 import com.anr.trace.DetectorScheduling
+import com.anr.trace.SchedulingBaselineSample
+import com.anr.trace.timeline.RingBuffer
 import com.anr.trace.utils.AnrLog
 
 /** 状态由一个 anr-detector Looper 独占；普通检查只比较已有的入口时间。 */
@@ -22,6 +24,9 @@ internal class DetectorSchedulingBaseline(
 
     private var baseline: Reading? = null
 
+    // 迟到读数仍更新增量起点，但不挤掉迟到前的正常采样。
+    private val history = RingBuffer<SchedulingBaselineSample>(capacity = 3)
+
     fun observe(postedAt: Long, dueAt: Long, enteredAt: Long): DetectorScheduling? {
         val previous = baseline
         val lateMs = enteredAt - dueAt
@@ -29,12 +34,15 @@ internal class DetectorSchedulingBaseline(
             if (previous == null || enteredAt - previous.uptime >= BASELINE_INTERVAL_MS) {
                 val current = read()
                 baseline = current
-                val reason = if (previous == null) "initial" else "periodic"
-                log(
-                    "schedBaseline reason=$reason lateMs=$lateMs observedUptime=${current.uptime} " +
-                        "intervalMs=${previous?.let { current.uptime - it.uptime }} " +
-                        "detectorRunningNs=${current.detector?.schedRunning} detectorWaitNs=${current.detector?.schedRunnableWait} " +
-                        "mainRunningNs=${current.main?.schedRunning} mainWaitNs=${current.main?.schedRunnableWait}",
+                history.write(
+                    SchedulingBaselineSample(
+                        observedUptime = current.uptime,
+                        lateMs = lateMs,
+                        detectorRunningNs = current.detector?.schedRunning,
+                        detectorWaitNs = current.detector?.schedRunnableWait,
+                        mainRunningNs = current.main?.schedRunning,
+                        mainWaitNs = current.main?.schedRunnableWait,
+                    ),
                 )
             }
             return null
@@ -45,13 +53,6 @@ internal class DetectorSchedulingBaseline(
         baseline = current
         val detectorDelta = delta(previous?.detector, current.detector)
         val mainDelta = delta(previous?.main, current.main)
-        log(
-            "schedBaseline reason=late lateMs=$lateMs observedUptime=${current.uptime} " +
-                "intervalMs=${previous?.let { current.uptime - it.uptime }} " +
-                "postedUptime=$postedAt dueUptime=$dueAt enteredUptime=$enteredAt " +
-                "detectorDeltaRunningNs=${detectorDelta?.runningNs} detectorDeltaWaitNs=${detectorDelta?.runnableWaitNs} " +
-                "mainDeltaRunningNs=${mainDelta?.runningNs} mainDeltaWaitNs=${mainDelta?.runnableWaitNs}",
-        )
         return DetectorScheduling(
             postedUptime = postedAt,
             dueUptime = dueAt,
@@ -62,6 +63,7 @@ internal class DetectorSchedulingBaseline(
             deltaSchedRunnableWaitNs = detectorDelta?.runnableWaitNs,
             mainThreadDeltaSchedRunningNs = mainDelta?.runningNs,
             mainThreadDeltaSchedRunnableWaitNs = mainDelta?.runnableWaitNs,
+            baselineHistory = history.snapshot().ifEmpty { null },
         )
     }
 
@@ -76,7 +78,7 @@ internal class DetectorSchedulingBaseline(
     }
 
     private companion object {
-        const val BASELINE_INTERVAL_MS = 30_000L
+        const val BASELINE_INTERVAL_MS = 10_000L
         const val LATE_THRESHOLD_MS = 5_000L
     }
 }

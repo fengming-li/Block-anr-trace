@@ -5,6 +5,8 @@ import com.anr.trace.AnrMonitorConfig
 import com.anr.trace.AnrState
 import com.anr.trace.ConfirmSource
 import com.anr.trace.QueueDelayEvidence
+import com.anr.trace.block.DetectorSchedulingBaseline
+import com.anr.trace.block.ProcStatReader
 import com.google.gson.JsonParser
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -13,6 +15,51 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BlockEventStorageTest {
+    @Test
+    fun `both block files retain only the normal baselines preceding a late check`() {
+        var now = 100L
+        val baseline = DetectorSchedulingBaseline(
+            readDetector = { ProcStatReader.parseScheduling("100 20 1") },
+            readMain = { ProcStatReader.parseScheduling("300 40 2") },
+            uptimeMillis = { now },
+            log = {},
+        )
+        repeat(4) {
+            baseline.observe(now - 5, now - 2, now)
+            now += 10_000
+        }
+        val late = requireNotNull(baseline.observe(now - 5_100, now - 5_000, now))
+        val block = AnrEvent("ordinary", "test", AnrState.BLOCK, ConfirmSource.NONE, detectorScheduling = late)
+        val dir = Files.createTempDirectory("baseline-storage").toFile()
+        val queue = EventStorageQueue()
+        val blocks = BlockEventStorage(AnrMonitorConfig(), queue, directory = { dir }, log = {})
+        val flushed = CountDownLatch(1)
+        try {
+            assertTrue(blocks.enqueueOrdinary(block))
+            assertTrue(blocks.enqueueImmediate(block.copy(
+                eventId = "confirmed", confirmSource = ConfirmSource.SIGQUIT_QUEUE_BLOCKED,
+            )))
+            queue.close { blocks.flushOnClose(); flushed.countDown() }
+            assertTrue(flushed.await(5, TimeUnit.SECONDS))
+            val reports = dir.listFiles()!!.map { JsonParser.parseString(it.readText()).asJsonObject }
+            assertEquals(listOf("BLOCK", "BLOCK_BATCH"), reports.map { it["reportKind"].asString }.sorted())
+            for (report in reports) {
+                val event = report.getAsJsonArray("events").single().asJsonObject
+                val history = event.getAsJsonObject("detectorScheduling").getAsJsonArray("baselineHistory")
+                assertEquals(listOf(10_100L, 20_100L, 30_100L), history.map { it.asJsonObject["observedUptime"].asLong })
+                val last = history.last().asJsonObject
+                assertEquals(2L, last["lateMs"].asLong)
+                assertEquals(100L, last["detectorRunningNs"].asLong)
+                assertEquals(20L, last["detectorWaitNs"].asLong)
+                assertEquals(300L, last["mainRunningNs"].asLong)
+                assertEquals(40L, last["mainWaitNs"].asLong)
+            }
+        } finally {
+            queue.close {}
+            dir.deleteRecursively()
+        }
+    }
+
     @Test
     fun `probe report is immediately readable independently of ordinary batch and shares its quota`() {
         val dir = Files.createTempDirectory("delay-storage").toFile()
