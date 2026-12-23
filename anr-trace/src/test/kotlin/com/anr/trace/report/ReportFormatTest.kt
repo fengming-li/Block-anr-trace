@@ -91,7 +91,7 @@ class ReportFormatTest {
             val anr = block.copy(state = AnrState.ANR, snapshots = emptyList(),
                 signalEvidence = SignalEvidence(99, 1000, -1, 200, true),
                 systemAnrInfo = SystemAnrInfo("AVAILABLE", 1100, 300, 42))
-            val live = checkFile(CurrentAnrReportWriter.write(directory, anr), "ANR", "ANR-CPU-Info-$id.json", 1000)
+            val live = checkFile(CurrentAnrReportWriter.write(directory, anr), "ANR", "ANR-CPUInfo-$id.json", 1000)
             assertTrue(live.has("signalEvidence") && live.has("systemAnrInfo"))
             val signal = live.getAsJsonArray("events").single().asJsonObject
             assertEquals(id, signal["eventId"].asString)
@@ -125,7 +125,7 @@ class ReportFormatTest {
             assertEquals(listOf("Home", "Settings"), events.map { it["scene"].asString })
             assertEquals(4, directory.listFiles()!!.size)
             assertEquals(blockJson, JsonParser.parseString(standalone.readText()))
-            assertEquals(live, JsonParser.parseString(File(directory, "ANR-CPU-Info-$id.json").readText()))
+            assertEquals(live, JsonParser.parseString(File(directory, "ANR-CPUInfo-$id.json").readText()))
         } finally {
             directory.deleteRecursively()
         }

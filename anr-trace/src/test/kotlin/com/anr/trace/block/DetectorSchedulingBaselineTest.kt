@@ -4,11 +4,9 @@ import com.anr.trace.DetectorScheduling
 import com.anr.trace.SchedulingBaselineSample
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DetectorSchedulingBaselineTest {
-    private val logs = mutableListOf<String>()
     private var reads = 0
     private var mainReads = 0
     private var mainRaw: String? = null
@@ -18,12 +16,11 @@ class DetectorSchedulingBaselineTest {
         readDetector = { reads++; ProcStatReader.parseScheduling(raw) },
         readMain = { mainReads++; ProcStatReader.parseScheduling(mainRaw) },
         uptimeMillis = { observedAt },
-        log = { logs.add(it) },
     )
 
     private fun check(dueAt: Long, enteredAt: Long, readAt: Long = enteredAt): DetectorScheduling? {
         observedAt = readAt
-        return baseline.observe(postedAt = dueAt - 1, dueAt = dueAt, enteredAt = enteredAt)
+        return baseline.observe(dueAt, enteredAt)
     }
 
     @Test fun `ordinary checks read at startup and at most once in ten seconds`() {
@@ -40,29 +37,20 @@ class DetectorSchedulingBaselineTest {
             SchedulingBaselineSample(100, 0, 100, 10, null, null),
             SchedulingBaselineSample(10_100, 0, 120, 30, null, null),
         )
-        assertEquals(DetectorScheduling(10_199, 10_200, 15_200, 10_100, 15_207, 80, 100, baselineHistory = history),
+        assertEquals(DetectorScheduling(5_000, 10_100, 15_207, 80, 100, baselineHistory = history),
             check(10_200, 15_200, readAt = 15_207))
         assertEquals(3, reads)
         assertEquals(3, mainReads)
-        assertEquals(3, logs.size)
-        assertTrue(logs[0].contains("reason=initial"))
-        assertTrue(logs[1].contains("reason=periodic"))
-        assertTrue(logs[1].contains("intervalMs=10000"))
-        assertTrue(logs[2].contains("reason=late lateMs=5000"))
-        assertTrue(logs[2].contains("intervalMs=5107"))
-        assertTrue(logs[2].contains("detectorDeltaWaitNs=100"))
     }
 
     @Test fun `late check measures against previous baseline even when baseline refresh is overdue`() {
         check(100, 100)
         val history = listOf(SchedulingBaselineSample(100, 0, 100, 10, null, null))
         raw = "200 7000000010 12"
-        assertEquals(DetectorScheduling(399, 400, 96_400, 100, 96_400, 100, 7_000_000_000L,
-            baselineHistory = history),
+        assertEquals(DetectorScheduling(96_000, 100, 96_400, 100, 7_000_000_000L, baselineHistory = history),
             check(400, 96_400))
         raw = "200 7000000020 13"
-        assertEquals(DetectorScheduling(96_999, 97_000, 102_000, 96_400, 102_000, 0, 10,
-            baselineHistory = history),
+        assertEquals(DetectorScheduling(5_000, 96_400, 102_000, 0, 10, baselineHistory = history),
             check(97_000, 102_000))
     }
 
@@ -116,6 +104,7 @@ class DetectorSchedulingBaselineTest {
 
     @Test fun `missing counter and reset preserve timing without fabricating zero deltas`() {
         val first = requireNotNull(check(100, 5_100))
+        assertEquals(5_000L, first.lateMs)
         assertNull(first.baselineUptime)
         assertNull(first.baselineHistory)
         assertNull(first.deltaSchedRunningNs)

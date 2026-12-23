@@ -5,14 +5,12 @@ import android.os.SystemClock
 import com.anr.trace.DetectorScheduling
 import com.anr.trace.SchedulingBaselineSample
 import com.anr.trace.timeline.RingBuffer
-import com.anr.trace.utils.AnrLog
 
 /** 状态由一个 anr-detector Looper 独占；普通检查只比较已有的入口时间。 */
 internal class DetectorSchedulingBaseline(
     private val readDetector: () -> ProcStatReader.ThreadProcInfo? = { ProcStatReader.readScheduling(Process.myTid()) },
     private val readMain: () -> ProcStatReader.ThreadProcInfo? = { ProcStatReader.readScheduling(Process.myPid()) },
     private val uptimeMillis: () -> Long = SystemClock::uptimeMillis,
-    private val log: (String) -> Unit = AnrLog::v,
 ) {
     private data class Reading(
         val uptime: Long,
@@ -27,7 +25,7 @@ internal class DetectorSchedulingBaseline(
     // 迟到读数仍更新增量起点，但不挤掉迟到前的正常采样。
     private val history = RingBuffer<SchedulingBaselineSample>(capacity = 3)
 
-    fun observe(postedAt: Long, dueAt: Long, enteredAt: Long): DetectorScheduling? {
+    fun observe(dueAt: Long, enteredAt: Long): DetectorScheduling? {
         val previous = baseline
         val lateMs = enteredAt - dueAt
         if (lateMs < LATE_THRESHOLD_MS) {
@@ -54,9 +52,7 @@ internal class DetectorSchedulingBaseline(
         val detectorDelta = delta(previous?.detector, current.detector)
         val mainDelta = delta(previous?.main, current.main)
         return DetectorScheduling(
-            postedUptime = postedAt,
-            dueUptime = dueAt,
-            enteredUptime = enteredAt,
+            lateMs = lateMs,
             baselineUptime = previous?.takeIf { it.detector != null || it.main != null }?.uptime,
             observedUptime = current.uptime,
             deltaSchedRunningNs = detectorDelta?.runningNs,

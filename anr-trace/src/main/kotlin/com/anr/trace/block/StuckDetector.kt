@@ -52,7 +52,6 @@ internal class StuckDetector(
     private var queueProbe: MainQueueDelayProbe? = null
     // 保存当前排队任务的绝对截止点，不记录每轮检查历史。
     @Volatile private var timeoutDueUptime = 0L
-    @Volatile private var timeoutPostedUptime = 0L
     private lateinit var schedulingBaseline: DetectorSchedulingBaseline
 
     @Volatile
@@ -152,7 +151,7 @@ internal class StuckDetector(
                     else -> Unit
                 }
                 if (scheduled) {
-                    schedulingBaseline.observe(timeoutPostedUptime, dueAt, enteredAt)?.let {
+                    schedulingBaseline.observe(dueAt, enteredAt)?.let {
                         suspectState?.detectorScheduling = it
                     }
                 }
@@ -192,7 +191,6 @@ internal class StuckDetector(
     private fun scheduleTimeoutAt(targetUptime: Long) {
         if (!running || targetUptime <= 0L) return
         timeoutDueUptime = targetUptime
-        timeoutPostedUptime = SystemClock.uptimeMillis()
         handler?.postAtTime(timeoutCommand, targetUptime)
     }
 

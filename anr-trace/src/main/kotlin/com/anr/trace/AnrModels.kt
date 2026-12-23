@@ -258,9 +258,8 @@ data class SchedulingBaselineSample(
 /** anr-detector 最近一次迟到检查。时刻为 uptime 毫秒，两条线程的调度增量均为纳秒。 */
 @Keep
 data class DetectorScheduling @JvmOverloads constructor(
-    val postedUptime: Long,
-    val dueUptime: Long,
-    val enteredUptime: Long,
+    /** 回调实际进入时刻减去计划执行时刻，不含本轮抓栈和读取调度计数的耗时。 */
+    val lateMs: Long,
     val baselineUptime: Long?,
     val observedUptime: Long,
     /** 检测线程在观测窗口内实际运行和就绪等待 CPU 的时间。 */
@@ -335,6 +334,6 @@ data class EventMeta(
 
 /** 库版本号，随协议变更递增，便于后端区分数据格式。 */
 internal object AnrMonitorVersion {
-    // 增加主队列探针的独立 BLOCK 报告及 uptime 延迟证据。
-    const val VALUE: String = "0.41.0"
+    // BLOCK 报告增加检测线程迟到前的正常调度基线。
+    const val VALUE: String = "0.43.0"
 }

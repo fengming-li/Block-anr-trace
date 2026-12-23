@@ -106,7 +106,7 @@ class ConfirmedAnrReportingTest {
             reportConfirmedAnr(event, info(), 1000, 500, { true }, { time },
                 {
                     val file = directory.listFiles()!!.single()
-                    assertEquals("ANR-CPU-Info-test-event.json", file.name)
+                    assertEquals("ANR-CPUInfo-test-event.json", file.name)
                     assertEquals("PENDING", JsonParser.parseString(file.readText()).asJsonObject
                         .getAsJsonObject("systemAnrInfo").get("status").asString)
                     time += it
@@ -138,7 +138,7 @@ class ConfirmedAnrReportingTest {
     @Test fun transientInitialSaveFailureCanRecoverOnFinalUpdate() {
         val directory = Files.createTempDirectory("current-anr-retry").toFile()
         try {
-            val pending = java.io.File(directory, "ANR-CPU-Info-test-event.json.pending").apply { mkdir() }
+            val pending = java.io.File(directory, "ANR-CPUInfo-test-event.json.pending").apply { mkdir() }
             var time = 100L
             val saved = mutableListOf<Boolean>()
             reportConfirmedAnr(event, info(), 1000, 500, { true }, { time },

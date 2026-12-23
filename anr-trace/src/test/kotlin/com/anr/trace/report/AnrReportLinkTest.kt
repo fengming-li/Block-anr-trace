@@ -141,7 +141,7 @@ class AnrReportLinkTest {
         try {
             val original = signal().copy(type = "release")
             val current = CurrentAnrReportWriter.write(directory, original)
-            assertEquals("ANR-CPU-Info-$eventId.json", current.name)
+            assertEquals("ANR-CPUInfo-$eventId.json", current.name)
             val records = AnrExitLinks.remember(emptySet(), original)
             assertTrue(current.delete())
             val exit = history()

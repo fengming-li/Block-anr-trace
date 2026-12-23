@@ -22,13 +22,12 @@ class BlockEventStorageTest {
             readDetector = { ProcStatReader.parseScheduling("100 20 1") },
             readMain = { ProcStatReader.parseScheduling("300 40 2") },
             uptimeMillis = { now },
-            log = {},
         )
         repeat(4) {
-            baseline.observe(now - 5, now - 2, now)
+            baseline.observe(dueAt = now - 2, enteredAt = now)
             now += 10_000
         }
-        val late = requireNotNull(baseline.observe(now - 5_100, now - 5_000, now))
+        val late = requireNotNull(baseline.observe(dueAt = now - 6_205, enteredAt = now - 5))
         val block = AnrEvent("ordinary", "test", AnrState.BLOCK, ConfirmSource.NONE, detectorScheduling = late)
         val dir = Files.createTempDirectory("baseline-storage").toFile()
         val queue = EventStorageQueue()
@@ -45,7 +44,14 @@ class BlockEventStorageTest {
             assertEquals(listOf("BLOCK", "BLOCK_BATCH"), reports.map { it["reportKind"].asString }.sorted())
             for (report in reports) {
                 val event = report.getAsJsonArray("events").single().asJsonObject
-                val history = event.getAsJsonObject("detectorScheduling").getAsJsonArray("baselineHistory")
+                val scheduling = event.getAsJsonObject("detectorScheduling")
+                assertEquals(6_200L, scheduling["lateMs"].asLong)
+                assertEquals(30_100L, scheduling["baselineUptime"].asLong)
+                assertEquals(40_100L, scheduling["observedUptime"].asLong)
+                assertFalse(scheduling.has("postedUptime"))
+                assertFalse(scheduling.has("dueUptime"))
+                assertFalse(scheduling.has("enteredUptime"))
+                val history = scheduling.getAsJsonArray("baselineHistory")
                 assertEquals(listOf(10_100L, 20_100L, 30_100L), history.map { it.asJsonObject["observedUptime"].asLong })
                 val last = history.last().asJsonObject
                 assertEquals(2L, last["lateMs"].asLong)

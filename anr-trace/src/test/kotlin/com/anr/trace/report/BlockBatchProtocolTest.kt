@@ -14,6 +14,7 @@ import com.anr.trace.ThreadSnapshot
 import com.anr.trace.asReport
 import com.anr.trace.stack.resolveThreads
 import com.anr.trace.stack.withSamples
+import com.anr.trace.utils.fromLocalJson
 import com.anr.trace.utils.toJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,7 +58,8 @@ class BlockBatchProtocolTest {
     @Test
     fun `detector scheduling belongs to the affected event even without a stack`() {
         val scheduling = DetectorScheduling(
-            900L, 1000L, 7000L, 800L, 7004L, 120L, 4000L,
+            lateMs = 6000L, baselineUptime = 800L, observedUptime = 7004L,
+            deltaSchedRunningNs = 120L, deltaSchedRunnableWaitNs = 4000L,
             mainThreadDeltaSchedRunningNs = 300L, mainThreadDeltaSchedRunnableWaitNs = 2500L,
         )
         val block = event(emptyList(), emptyList()).copy(detectorScheduling = scheduling)
@@ -69,7 +71,8 @@ class BlockBatchProtocolTest {
         assertEquals(120L, data.get("deltaSchedRunningNs").asLong)
         assertEquals(300L, data.get("mainThreadDeltaSchedRunningNs").asLong)
         assertEquals(2500L, data.get("mainThreadDeltaSchedRunnableWaitNs").asLong)
-        assertEquals(7000L, data.get("enteredUptime").asLong)
+        assertEquals(6000L, data.get("lateMs").asLong)
+        assertEquals(scheduling, data.toString().fromLocalJson<DetectorScheduling>())
         assertFalse(events[1].asJsonObject.has("detectorScheduling"))
         assertEquals(scheduling, block.asReport().events.single().detectorScheduling)
     }
@@ -270,7 +273,7 @@ class BlockBatchProtocolTest {
         val json = batch.toJson()
 
         assertTrue(json.contains("\"batchId\":\"batch-id\""))
-        assertTrue(json.contains("\"libVersion\":\"0.41.0\""))
+        assertTrue(json.contains("\"libVersion\":\"0.43.0\""))
         assertFalse(json.contains("\"protocolVersion\""))
         assertEquals(1, json.split("shared-raw-message").size - 1)
         assertTrue(json.contains("\"messages\""))
