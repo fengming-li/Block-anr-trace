@@ -71,7 +71,7 @@ internal class AnrEventStorage(
     // 历史文件及去重记录只由存储线程写入，避免大文件写入期间持有实时 ANR 的锁。
     fun saveHistoricalAnr(report: HistoricalAnrReport): Boolean {
         return !queue.closed && runCatching {
-            HistoricalReportWriter.write(eventDir, associateHistoricalReport(report))
+            HistoricalReportWriter.write(eventDir, report)
             // 只有原文已确定且写入成功，才能跳过下次启动的回捞。
             if (report.trace.isFinal) markExitHandled(report)
             true
@@ -96,11 +96,9 @@ internal class AnrEventStorage(
         }.onFailure { AnrLog.v("ANR association failed: ${it.javaClass.simpleName}") }
     }
 
-    private fun associateHistoricalReport(report: HistoricalAnrReport): HistoricalAnrReport = runCatching {
-        // 关联失败时沿用退出记录自身的 ID，仍可独立保存系统原文。
-        val records = linkPrefs.getStringSet(linkKey(report.processName), emptySet()).orEmpty()
-        AnrExitLinks.associate(report, records)
-    }.getOrDefault(report)
+    fun historicalAnrLinks(processName: String): Set<String> = runCatching {
+        linkPrefs.getStringSet(linkKey(processName), emptySet()).orEmpty().toSet()
+    }.getOrDefault(emptySet())
 
     @SuppressLint("UseKtx")
     private fun markExitHandled(report: HistoricalAnrReport) {

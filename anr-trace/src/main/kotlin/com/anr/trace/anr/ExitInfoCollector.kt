@@ -9,12 +9,12 @@ import androidx.annotation.RequiresApi
 import com.anr.trace.AnrMonitorConfig
 import com.anr.trace.EventMeta
 import com.anr.trace.report.AnrEventStorage
+import com.anr.trace.report.AnrExitLinks
 import com.anr.trace.report.EventStorageQueue
 import com.anr.trace.utils.AnrLog
 import com.anr.trace.utils.ProcessNameProvider
 
-/** 系统接口只提供历史退出信息；初始化后后台读取一次，不在当前 SIGQUIT 上假装拿到当前 trace。 */
-//read;获取历史的退出信息，应用启动后后台读取一次。
+/** 初始化后异步回捞系统保留的 ANR 原文，包括 ANR 恢复后因其他原因退出的进程。 */
 internal class ExitInfoCollector(
     private val context: Context,
     private val config: AnrMonitorConfig,
@@ -38,39 +38,50 @@ internal class ExitInfoCollector(
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
         val processName = ProcessNameProvider.current(context)
         val deadline = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+        val links = storage.historicalAnrLinks(processName)
+        val signalPids = AnrExitLinks.signalPids(links)
+        var remaining = config.maxHistoricalAnrs.coerceIn(1, 64)
         val exits = manager.getHistoricalProcessExitReasons(context.packageName, 0, 64)
-            .filter { it.reason == ApplicationExitInfo.REASON_ANR && it.processName == processName && it.timestamp >= deadline }
-            // 先排除已完成记录，再应用本次配额，否则最新一批会永久挡住更早的未处理记录。
-            .filterNot { storage.isHistoricalAnrHandled(processName,
-                HistoricalAnrIdentity.of(processName, it.pid, it.timestamp, it.reason)) }
-            .take(config.maxHistoricalAnrs.coerceIn(1, 64))
-        // 只排入退出记录，轮到该项时再打开 trace，避免同时持有多份大文本。
+            .asSequence()
+            .takeWhile { remaining > 0 }
+            .filter { it.processName == processName && it.timestamp >= deadline }
+            // Native 崩溃的流可能是二进制 tombstone。其他退出只检查已有实时 ANR 的 PID。
+            .filter { it.reason == ApplicationExitInfo.REASON_ANR ||
+                (it.reason != ApplicationExitInfo.REASON_CRASH_NATIVE && it.pid in signalPids) }
+
+        // 逐条打开流，未匹配的普通退出不占用历史 ANR 配额。
         queue.submitHistory(exits.iterator()) { exit ->
-            runCatching { collectOne(processName, exit) }
-                .onFailure { AnrLog.v("exit info save failed: ${it.javaClass.simpleName}") }
+            runCatching {
+                if (collectOne(processName, exit, links)) remaining--
+            }.onFailure { AnrLog.v("exit info save failed: ${it.javaClass.simpleName}") }
         }
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun collectOne(processName: String, exit: ApplicationExitInfo) {
+    private fun collectOne(processName: String, exit: ApplicationExitInfo, links: Set<String>): Boolean {
         val exitId = HistoricalAnrIdentity.of(processName, exit.pid, exit.timestamp, exit.reason)
-        if (storage.isHistoricalAnrHandled(processName, exitId)) return
+        if (storage.isHistoricalAnrHandled(processName, exitId)) return false
         val trace = HistoricalTraceReader.read(config.maxExitTraceBytes, cancelled = { queue.closed }) {
             exit.traceInputStream
         }
-        if (queue.closed || Thread.currentThread().isInterrupted) return
+        if (queue.closed || Thread.currentThread().isInterrupted) return false
         val report = HistoricalAnrReport(
             exitId, processName, System.currentTimeMillis(), SystemClock.uptimeMillis(),
-            // reason 仅用于筛选和生成稳定的 exitId，不再重复写入退出信息。
             HistoricalExitDetails(
                 pid = exit.pid,
                 timestamp = exit.timestamp,
                 importance = exit.importance,
                 pssKb = exit.pss,
+                subsequentExitReason = exit.reason.takeUnless { it == ApplicationExitInfo.REASON_ANR },
             ),
             trace,
             meta = EventMeta(channel = "EXIT_INFO", androidSdk = Build.VERSION.SDK_INT),
         )
-        storage.saveHistoricalAnr(report)
+        val resolved = AnrExitLinks.resolveForCollection(report, links)
+        AnrLog.v(
+            "exitInfo pid=${exit.pid} reason=${exit.reason} trace=${trace.status} " +
+                "association=${resolved?.associationStatus ?: "SKIPPED"}",
+        )
+        return resolved != null && storage.saveHistoricalAnr(resolved)
     }
 }

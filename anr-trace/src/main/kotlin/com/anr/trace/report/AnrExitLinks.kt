@@ -44,6 +44,20 @@ internal object AnrExitLinks {
             .take(LIMIT).toSet()
     }
 
+    /** 索引的第二列是 PID，仅用来缩小需要打开 trace 的候选范围。 */
+    fun signalPids(records: Set<String>): Set<Int> = records.mapNotNullTo(mutableSetOf()) {
+        it.substringAfter('|').substringBefore('|').toIntOrNull()
+    }
+
+    fun resolveForCollection(report: HistoricalAnrReport, records: Set<String>): HistoricalAnrReport? {
+        val linked = associate(report, records)
+        // 非 ANR 退出必须有唯一的原始 ANR 信号与 ART 头匹配，防止 PID 复用产生误报。
+        if (report.exitInfo.subsequentExitReason != null && linked.associationStatus != "MATCHED_ART_TIME") {
+            return null
+        }
+        return linked
+    }
+
     fun associate(report: HistoricalAnrReport, records: Set<String>): HistoricalAnrReport {
         // 退出时间可能晚于 ART dump 数十秒，不能拿它去选“最近”的 SIGQUIT。
         if (records.isEmpty() || !report.trace.isFinal) return report

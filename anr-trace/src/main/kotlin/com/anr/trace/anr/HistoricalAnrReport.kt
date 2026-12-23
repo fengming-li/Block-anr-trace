@@ -29,6 +29,8 @@ internal data class HistoricalExitDetails(
     val importance: Int,
     /** 保留系统最近一次采样的 kB 原值，避免转换单位时丢失精度。 */
     val pssKb: Long,
+    /** ANR 恢复后因其他原因退出时，保留系统记录的实际退出原因。 */
+    val subsequentExitReason: Int? = null,
 )
 
 @Keep

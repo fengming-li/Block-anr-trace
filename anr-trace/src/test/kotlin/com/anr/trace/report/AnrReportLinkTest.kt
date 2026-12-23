@@ -163,6 +163,24 @@ class AnrReportLinkTest {
         } finally { directory.deleteRecursively() }
     }
 
+    @Test fun recoveredAnrMatchesOnlyItsOwnArtDumpWhenTaskIsRemovedLater() {
+        val older = signal(UUID.randomUUID().toString(), signalTime - 120_000)
+        val links = AnrExitLinks.remember(AnrExitLinks.remember(emptySet(), older), signal())
+        val exit = history().let { it.copy(exitInfo = it.exitInfo.copy(subsequentExitReason = 10)) }
+
+        assertEquals(setOf(42), AnrExitLinks.signalPids(links))
+        val recovered = requireNotNull(AnrExitLinks.resolveForCollection(exit, links))
+        assertEquals(eventId, recovered.eventId)
+        assertEquals(10, recovered.exitInfo.subsequentExitReason)
+        assertEquals("MATCHED_ART_TIME", recovered.associationStatus)
+        assertNull(AnrExitLinks.resolveForCollection(exit, emptySet()))
+        assertNull(AnrExitLinks.resolveForCollection(exit, AnrExitLinks.remember(emptySet(), older)))
+        assertNull(AnrExitLinks.resolveForCollection(
+            exit.copy(trace = HistoricalTrace("UNAVAILABLE", maxBytes = 1024)), links,
+        ))
+        assertEquals(history(), AnrExitLinks.resolveForCollection(history(), emptySet()))
+    }
+
     @Test fun linkedExitUsesOriginalTypeAndKeepsFirstSignalOnRetry() {
         for (type in listOf("debug", "release", "unknown")) {
             val event = signal().copy(type = type)

@@ -31,7 +31,7 @@ adb shell run-as com.anr.trace.demo ls files/anr_events
 
 1. **确认触发依据。** 在 `reportKind = ANR` 的报告里查看 `events[].confirmSource`。SDK 收到外部 `SIGQUIT` 后，若发现主队列队首已超时，或查到本进程处于 `NOT_RESPONDING`，就记录实时 ANR。系统摘要可用时，`systemAnrInfo.shortMsg` 和 `longMsg` 提供系统记录的原因和上下文。
 2. **找到当时执行的代码。** 如果信号关联到了已采样的主线程消息，用同一 `eventId` 找到对应的 BLOCK 记录。用 `messageId` 匹配 `samples[].boundMessageId`，再用样本的 `stackId` 到 `stackTable` 查完整栈。例如，多个样本都停在同一 Binder 代理方法时，沿栈找到第一个业务调用方，就能定位是哪段代码在主线程同步等返回。
-3. **补看其他线程。** Android 11（API 30）及以上可在应用后续启动时通过 `ApplicationExitInfo` 回捞历史 ANR。打开 `reportKind = ANR_EXIT` 的报告，查看 `exitInfo` 和 `trace.status`。系统保留了 ART trace 时，可在 `trace.text` 中对照其他线程的栈。若 `events[].associationStatus` 为 `MATCHED_ART_TIME`，该历史报告与实时报告共用同一 `eventId`。
+3. **补看其他线程。** Android 11（API 30）及以上可在应用后续启动时通过 `ApplicationExitInfo` 回捞历史 ANR。打开 `reportKind = ANR_EXIT` 的报告，查看 `exitInfo` 和 `trace.status`。系统保留了 ART trace 时，可在 `trace.text` 中对照其他线程的栈。若 `events[].associationStatus` 为 `MATCHED_ART_TIME`，该历史报告与实时报告共用同一 `eventId`。如果 ANR 后应用恢复，随后因其他原因退出，库会用系统保留的 ART 原文核对进程名、PID 和实时 ANR 时间。唯一匹配时补回报告，`exitInfo.subsequentExitReason` 记录实际退出原因。
 
 ## 卡顿报告怎么看
 
