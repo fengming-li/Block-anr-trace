@@ -244,16 +244,20 @@ data class AnrSnapshot(
     private constructor() : this(SnapshotReason.BLOCK_SUSPECT, 0L, 0L)
 }
 
-/** anr-detector 最近一次迟到检查。时刻为 uptime  毫秒，CPU 计数增量为纳秒。 */
+/** anr-detector 最近一次迟到检查。时刻为 uptime 毫秒，两条线程的调度增量均为纳秒。 */
 @Keep
-data class DetectorScheduling(
+data class DetectorScheduling @JvmOverloads constructor(
     val postedUptime: Long,
     val dueUptime: Long,
     val enteredUptime: Long,
     val baselineUptime: Long?,
     val observedUptime: Long,
+    /** 检测线程在观测窗口内实际运行和就绪等待 CPU 的时间。 */
     val deltaSchedRunningNs: Long?,
     val deltaSchedRunnableWaitNs: Long?,
+    /** 主线程在相同采样轮次之间实际运行和就绪等待 CPU 的时间。 */
+    val mainThreadDeltaSchedRunningNs: Long? = null,
+    val mainThreadDeltaSchedRunnableWaitNs: Long? = null,
 )
 
 /** 一次判定流程的完整结果。 */

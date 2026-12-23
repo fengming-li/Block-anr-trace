@@ -56,7 +56,10 @@ class BlockBatchProtocolTest {
 
     @Test
     fun `detector scheduling belongs to the affected event even without a stack`() {
-        val scheduling = DetectorScheduling(900L, 1000L, 7000L, 800L, 7004L, 120L, 4000L)
+        val scheduling = DetectorScheduling(
+            900L, 1000L, 7000L, 800L, 7004L, 120L, 4000L,
+            mainThreadDeltaSchedRunningNs = 300L, mainThreadDeltaSchedRunnableWaitNs = 2500L,
+        )
         val block = event(emptyList(), emptyList()).copy(detectorScheduling = scheduling)
         val normal = block.copy(eventId = "normal", detectorScheduling = null)
         val batch = BlockBatchBuilder.build("batch", 12_000L, listOf(block, normal), -1L)
@@ -64,6 +67,8 @@ class BlockBatchProtocolTest {
         val data = events[0].asJsonObject.getAsJsonObject("detectorScheduling")
         assertEquals(4000L, data.get("deltaSchedRunnableWaitNs").asLong)
         assertEquals(120L, data.get("deltaSchedRunningNs").asLong)
+        assertEquals(300L, data.get("mainThreadDeltaSchedRunningNs").asLong)
+        assertEquals(2500L, data.get("mainThreadDeltaSchedRunnableWaitNs").asLong)
         assertEquals(7000L, data.get("enteredUptime").asLong)
         assertFalse(events[1].asJsonObject.has("detectorScheduling"))
         assertEquals(scheduling, block.asReport().events.single().detectorScheduling)
