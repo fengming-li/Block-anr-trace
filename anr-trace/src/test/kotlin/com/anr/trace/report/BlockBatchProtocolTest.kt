@@ -2,6 +2,7 @@ package com.anr.trace.report
 
 import com.anr.trace.AnrEvent
 import com.anr.trace.AnrMonitorConfig
+import com.anr.trace.AnrMonitorVersion
 import com.anr.trace.AnrSnapshot
 import com.anr.trace.AnrState
 import com.anr.trace.ConfirmSource
@@ -276,7 +277,7 @@ class BlockBatchProtocolTest {
         val json = batch.toJson()
 
         assertTrue(json.contains("\"batchId\":\"batch-id\""))
-        assertTrue(json.contains("\"libVersion\":\"0.43.0\""))
+        assertTrue(json.contains("\"libVersion\":\"${AnrMonitorVersion.VALUE}\""))
         assertFalse(json.contains("\"protocolVersion\""))
         assertEquals(1, json.split("shared-raw-message").size - 1)
         assertTrue(json.contains("\"messages\""))

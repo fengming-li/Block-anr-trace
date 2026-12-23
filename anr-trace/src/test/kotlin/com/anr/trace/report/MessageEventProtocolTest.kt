@@ -22,8 +22,8 @@ import org.junit.Test
 class MessageEventProtocolTest {
 
     @Test
-    fun `message model change bumps protocol version`() {
-        assertEquals("0.43.0", AnrMonitorVersion.VALUE)
+    fun `report version includes detector scheduling context`() {
+        assertEquals("0.44.0", AnrMonitorVersion.VALUE)
     }
 
     @Test
@@ -162,8 +162,8 @@ class MessageEventProtocolTest {
             assertTrue(json.contains("\"reportKind\":\"$expectedState\""))
             assertTrue(json.contains("\"reason\":\"$expectedReason\""))
             assertFalse(json.contains("\"checkTimes\""))
-            assertTrue(json.contains("\"libVersion\":\"0.43.0\""))
             val meta = com.google.gson.JsonParser.parseString(json).asJsonObject.getAsJsonObject("meta")
+            assertEquals(AnrMonitorVersion.VALUE, meta["libVersion"].asString)
             assertEquals(setOf("libVersion", "channel", "androidSdk"), meta.keySet())
             assertTrue(json.contains("\"currentMessage\""))
             assertTrue(json.contains("\"messageId\":7"))

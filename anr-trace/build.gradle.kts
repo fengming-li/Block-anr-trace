@@ -11,8 +11,13 @@ android {
     compileSdk = 37
     ndkVersion = "28.2.13676358"
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         minSdk = 26
+        buildConfigField("String", "ANR_TRACE_VERSION", "\"${project.version}\"")
         consumerProguardFiles("consumer-rules.pro")
 
         ndk {

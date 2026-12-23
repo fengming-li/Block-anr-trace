@@ -338,6 +338,5 @@ data class EventMeta(
 
 /** 库版本号，随协议变更递增，便于后端区分数据格式。 */
 internal object AnrMonitorVersion {
-    // BLOCK 报告增加检测线程迟到前的正常调度基线。
-    const val VALUE: String = "0.43.0"
+    const val VALUE: String = BuildConfig.ANR_TRACE_VERSION
 }

@@ -39,6 +39,8 @@ adb shell run-as com.anr.trace.demo ls files/anr_events
 
   `lateMs` 是回调实际进入时刻减去计划执行时刻的毫秒数，不包含本轮抓栈耗时。若该次检查留下了栈样本，可用对应的 `timeoutEnteredUptime - timeoutDueUptime` 核对。`deltaSchedRunningNs` 和 `deltaSchedRunnableWaitNs` 分别是检测线程从 `baselineUptime` 到 `observedUptime` 实际使用 CPU 和就绪等待 CPU 的纳秒数。同一轮采样中的 `mainThreadDeltaSchedRunningNs` 和 `mainThreadDeltaSchedRunnableWaitNs` 分别记录主线程的这两项增量。`observedUptime - baselineUptime` 是调度计数的观测窗口（毫秒），可能比 `lateMs` 更长。任一线程缺少有效基线或计数回退时，报告省略该线程的增量。
 
+  只有迟到检查关联到 BLOCK 时，才会额外读取检测线程的 `detectorNice`（nice 值）、`detectorCgroup`（优先取 `cpu` 控制器路径，其次取 `cpuset`，最后取 cgroup v2 统一路径）和 `detectorCpusAllowed`（允许使用的 CPU 编号，如 `0-1`）。这三项反映采集时刻的状态，无法据此断定整个迟到期间的调度条件。读取失败的字段会单独省略。
+
   `events[].detectorScheduling.baselineHistory` 按时间从早到晚保存迟到前最近 3 次正常基线（`lateMs < 5000`），没有历史时省略。`observedUptime` 是读取时刻，`lateMs` 是回调比计划晚到的毫秒数。`detectorRunningNs`、`detectorWaitNs`、`mainRunningNs`、`mainWaitNs` 是两个线程的累计计数，比较相邻两条的差值可了解迟到前的 CPU 使用和就绪等待情况。连续迟到时，增量起点会更新，历史列表不会被迟到读数覆盖。
 
 - **消息执行超时。** 一次分发达到 `stuckThresholdMs`（默认 300 ms）时开始采主线程栈，持续卡顿时渐进补抓。普通卡顿恢复后默认按 5 秒窗口合并到 `BLOCK_BATCH`。批次中的 `messages`、`samples` 和 `stackTable` 可用于还原同一条消息执行期间的栈变化。
@@ -72,7 +74,7 @@ dependencyResolutionManagement {
 
 ```kotlin
 dependencies {
-    implementation("com.anr.trace:block-anr-trace:0.43.0")
+    implementation("com.anr.trace:block-anr-trace:0.44.0")
 }
 ```
 
