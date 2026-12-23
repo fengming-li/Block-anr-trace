@@ -22,6 +22,7 @@ class BlockEventStorageTest {
             readDetector = { ProcStatReader.parseScheduling("100 20 1") },
             readMain = { ProcStatReader.parseScheduling("300 40 2") },
             uptimeMillis = { now },
+            readDetectorContext = { ProcStatReader.SchedulingContext(0, "/top-app", "0-1") },
         )
         repeat(4) {
             baseline.observe(dueAt = now - 2, enteredAt = now)
@@ -48,12 +49,21 @@ class BlockEventStorageTest {
                 assertEquals(6_200L, scheduling["lateMs"].asLong)
                 assertEquals(30_100L, scheduling["baselineUptime"].asLong)
                 assertEquals(40_100L, scheduling["observedUptime"].asLong)
+                assertEquals(0, scheduling["detectorNice"].asInt)
+                assertEquals("/top-app", scheduling["detectorCgroup"].asString)
+                assertEquals("0-1", scheduling["detectorCpusAllowed"].asString)
+                assertFalse(scheduling.has("mainThreadNice"))
+                assertFalse(scheduling.has("mainThreadCgroup"))
+                assertFalse(scheduling.has("mainThreadCpusAllowed"))
                 assertFalse(scheduling.has("postedUptime"))
                 assertFalse(scheduling.has("dueUptime"))
                 assertFalse(scheduling.has("enteredUptime"))
                 val history = scheduling.getAsJsonArray("baselineHistory")
                 assertEquals(listOf(10_100L, 20_100L, 30_100L), history.map { it.asJsonObject["observedUptime"].asLong })
                 val last = history.last().asJsonObject
+                assertFalse(last.has("detectorNice"))
+                assertFalse(last.has("detectorCgroup"))
+                assertFalse(last.has("detectorCpusAllowed"))
                 assertEquals(2L, last["lateMs"].asLong)
                 assertEquals(100L, last["detectorRunningNs"].asLong)
                 assertEquals(20L, last["detectorWaitNs"].asLong)

@@ -9,6 +9,8 @@ import org.junit.Test
 class DetectorSchedulingBaselineTest {
     private var reads = 0
     private var mainReads = 0
+    private var contextReads = 0
+    private var context = ProcStatReader.SchedulingContext(null, null, null)
     private var mainRaw: String? = null
     private var observedAt = 0L
     private var raw: String? = "100 10 1"
@@ -16,11 +18,52 @@ class DetectorSchedulingBaselineTest {
         readDetector = { reads++; ProcStatReader.parseScheduling(raw) },
         readMain = { mainReads++; ProcStatReader.parseScheduling(mainRaw) },
         uptimeMillis = { observedAt },
+        readDetectorContext = { contextReads++; context },
     )
 
     private fun check(dueAt: Long, enteredAt: Long, readAt: Long = enteredAt): DetectorScheduling? {
         observedAt = readAt
         return baseline.observe(dueAt, enteredAt)
+    }
+
+    @Test fun `only late checks with a block read fresh detector context`() {
+        assertNull(check(100, 100))
+        assertNull(check(5_101, 10_100))
+        observedAt = 15_200
+        assertNull(baseline.observe(10_200, observedAt, hasBlock = false))
+        assertEquals(0, contextReads)
+
+        context = ProcStatReader.SchedulingContext(0, "/top-app", "0-1")
+        val first = requireNotNull(check(15_300, 20_300))
+        assertEquals(15_200L, first.baselineUptime)
+        assertEquals(0, first.detectorNice)
+        assertEquals("/top-app", first.detectorCgroup)
+        assertEquals("0-1", first.detectorCpusAllowed)
+        assertEquals(1, contextReads)
+
+        context = ProcStatReader.SchedulingContext(10, null, "0,2-3")
+        val second = requireNotNull(check(20_400, 26_400))
+        assertEquals(10, second.detectorNice)
+        assertNull(second.detectorCgroup)
+        assertEquals("0,2-3", second.detectorCpusAllowed)
+        assertEquals(2, contextReads)
+    }
+
+    @Test fun `cpu group prefers cpu over cpuset and unified hierarchy`() {
+        val unified = "0::/apps/uid_10231/pid_6648"
+        val cpuset = "3:cpuset:/foreground"
+        val cpu = "2:cpu,cpuacct:/top-app"
+        assertEquals("/top-app", ProcStatReader.parseCpuGroup(sequenceOf(unified, cpuset, cpu)))
+        assertEquals("/foreground", ProcStatReader.parseCpuGroup(sequenceOf(cpuset, unified, "1:cpuacct:/")))
+        assertEquals("/apps/uid_10231/pid_6648", ProcStatReader.parseCpuGroup(sequenceOf(unified)))
+        assertNull(ProcStatReader.parseCpuGroup(sequenceOf("invalid", "2:cpu:", "1:blkio:/")))
+    }
+
+    @Test fun `allowed list excludes the hexadecimal cpu mask`() {
+        val mask = "Cpus_allowed:\t0000000d"
+        assertEquals("0,2-3", ProcStatReader.parseCpusAllowed(sequenceOf(mask, "Cpus_allowed_list:\t0,2-3")))
+        assertNull(ProcStatReader.parseCpusAllowed(sequenceOf(mask)))
+        assertNull(ProcStatReader.parseCpusAllowed(sequenceOf("Cpus_allowed_list:\t")))
     }
 
     @Test fun `ordinary checks read at startup and at most once in ten seconds`() {

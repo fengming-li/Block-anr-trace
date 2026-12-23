@@ -151,7 +151,7 @@ internal class StuckDetector(
                     else -> Unit
                 }
                 if (scheduled) {
-                    schedulingBaseline.observe(dueAt, enteredAt)?.let {
+                    schedulingBaseline.observe(dueAt, enteredAt, hasBlock = suspectState != null)?.let {
                         suspectState?.detectorScheduling = it
                     }
                 }

@@ -11,6 +11,9 @@ internal class DetectorSchedulingBaseline(
     private val readDetector: () -> ProcStatReader.ThreadProcInfo? = { ProcStatReader.readScheduling(Process.myTid()) },
     private val readMain: () -> ProcStatReader.ThreadProcInfo? = { ProcStatReader.readScheduling(Process.myPid()) },
     private val uptimeMillis: () -> Long = SystemClock::uptimeMillis,
+    private val readDetectorContext: () -> ProcStatReader.SchedulingContext = {
+        ProcStatReader.readSchedulingContext(Process.myTid())
+    },
 ) {
     private data class Reading(
         val uptime: Long,
@@ -25,7 +28,7 @@ internal class DetectorSchedulingBaseline(
     // 迟到读数仍更新增量起点，但不挤掉迟到前的正常采样。
     private val history = RingBuffer<SchedulingBaselineSample>(capacity = 3)
 
-    fun observe(dueAt: Long, enteredAt: Long): DetectorScheduling? {
+    fun observe(dueAt: Long, enteredAt: Long, hasBlock: Boolean = true): DetectorScheduling? {
         val previous = baseline
         val lateMs = enteredAt - dueAt
         if (lateMs < LATE_THRESHOLD_MS) {
@@ -46,9 +49,12 @@ internal class DetectorSchedulingBaseline(
             return null
         }
 
-        // 每次迟到都采样，使用更新前的读数计算两个线程各自的增量。
+        // 每次迟到都刷新增量起点，只有关联 BLOCK 时才额外读取检测线程的调度信息。
         val current = read()
         baseline = current
+        if (!hasBlock) return null
+
+        val context = readDetectorContext()
         val detectorDelta = delta(previous?.detector, current.detector)
         val mainDelta = delta(previous?.main, current.main)
         return DetectorScheduling(
@@ -60,6 +66,9 @@ internal class DetectorSchedulingBaseline(
             mainThreadDeltaSchedRunningNs = mainDelta?.runningNs,
             mainThreadDeltaSchedRunnableWaitNs = mainDelta?.runnableWaitNs,
             baselineHistory = history.snapshot().ifEmpty { null },
+            detectorNice = context.nice,
+            detectorCgroup = context.cgroup,
+            detectorCpusAllowed = context.cpusAllowed,
         )
     }
 

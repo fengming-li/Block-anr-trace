@@ -270,6 +270,10 @@ data class DetectorScheduling @JvmOverloads constructor(
     val mainThreadDeltaSchedRunnableWaitNs: Long? = null,
     /** 迟到前最近三次正常基线，按时间从早到晚排列。没有历史时省略。 */
     val baselineHistory: List<SchedulingBaselineSample>? = null,
+    /** 迟到检查时检测线程的 nice 值、调度组路径和允许使用的 CPU 列表。 */
+    val detectorNice: Int? = null,
+    val detectorCgroup: String? = null,
+    val detectorCpusAllowed: String? = null,
 )
 
 /** 一次判定流程的完整结果。 */
