@@ -164,7 +164,7 @@ class MessageEventProtocolTest {
             assertFalse(json.contains("\"checkTimes\""))
             val meta = com.google.gson.JsonParser.parseString(json).asJsonObject.getAsJsonObject("meta")
             assertEquals(AnrMonitorVersion.VALUE, meta["libVersion"].asString)
-            assertEquals(setOf("libVersion", "channel", "androidSdk", "buildType", "versionName", "versionCode"), meta.keySet())
+            assertEquals(setOf("libVersion", "channel", "androidSdk", "buildType", "versionName", "versionCode", "processName"), meta.keySet())
             assertTrue(json.contains("\"currentMessage\""))
             assertTrue(json.contains("\"messageId\":7"))
             assertFalse(json.contains("\"threads\""))

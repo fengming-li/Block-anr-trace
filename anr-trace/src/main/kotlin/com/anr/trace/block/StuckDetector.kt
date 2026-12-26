@@ -113,7 +113,7 @@ internal class StuckDetector(
             eventId = UUID.randomUUID().toString(),
             processName = ProcessNameProvider.current(context),
             state = AnrState.BLOCK,
-            confirmSource = ConfirmSource.QUEUE_DELAY,
+            confirmSource = ConfirmSource.NONE,
             queueDelay = evidence,
             scene = sceneProvider(),
             foreground = foregroundProvider(),

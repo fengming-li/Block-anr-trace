@@ -144,7 +144,7 @@ class AnrReportLinkTest {
                 buildType = "release", versionName = "1.3.2.48", versionCode = 1030248L,
             ))
             val current = CurrentAnrReportWriter.write(directory, original)
-            assertEquals("ANR-CPUInfo-$eventId.json", current.name)
+            assertEquals("ANR-$eventId.json", current.name)
             val records = AnrExitLinks.remember(emptySet(), original)
             assertTrue(current.delete())
             val exit = history()
@@ -156,7 +156,7 @@ class AnrReportLinkTest {
             assertEquals(exit.eventId, linked.exitId)
             val file = HistoricalReportWriter.write(directory, linked)
             assertFalse(pending.exists())
-            assertEquals("ANR-EXIT-SystemInfo-$eventId.json", file.name)
+            assertEquals("ANR_EXIT-$eventId.json", file.name)
             val json = JsonParser.parseString(file.readText()).asJsonObject
             assertEquals(exit.exitId, json["exitId"].asString)
             assertFalse(json.has("type"))

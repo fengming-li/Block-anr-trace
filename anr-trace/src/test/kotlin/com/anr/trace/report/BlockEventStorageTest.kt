@@ -42,9 +42,12 @@ class BlockEventStorageTest {
             queue.close { blocks.flushOnClose(); flushed.countDown() }
             assertTrue(flushed.await(5, TimeUnit.SECONDS))
             val reports = dir.listFiles()!!.map { JsonParser.parseString(it.readText()).asJsonObject }
-            assertEquals(listOf("BLOCK", "BLOCK_BATCH"), reports.map { it["reportKind"].asString }.sorted())
+            assertEquals(2, reports.size)
+            assertEquals(1, reports.count { it.has("batchId") })
             for (report in reports) {
+                assertEquals("BLOCK", report["reportKind"].asString)
                 val event = report.getAsJsonArray("events").single().asJsonObject
+                assertEquals(event["eventId"].asString == "ordinary", report.has("batchId"))
                 val scheduling = event.getAsJsonObject("detectorScheduling")
                 assertEquals(6_200L, scheduling["lateMs"].asLong)
                 assertEquals(30_100L, scheduling["baselineUptime"].asLong)
@@ -84,10 +87,10 @@ class BlockEventStorageTest {
             queue, directory = { dir }, log = {})
         val ordinary = AnrEvent("ordinary", "test", AnrState.BLOCK, ConfirmSource.NONE)
         val delayed = ordinary.copy(
-            eventId = "probe", confirmSource = ConfirmSource.QUEUE_DELAY,
+            eventId = "probe",
             queueDelay = QueueDelayEvidence(1_000, 6_000, 5_000),
         )
-        val file = dir.resolve("Block-Delay-probe.json")
+        val file = dir.resolve("BLOCK-probe.json")
         fun drain() {
             val barrier = CountDownLatch(1)
             assertTrue(queue.submit { barrier.countDown() })
@@ -102,7 +105,8 @@ class BlockEventStorageTest {
             assertEquals("BLOCK", initial["reportKind"].asString)
             val event = initial.getAsJsonArray("events").single().asJsonObject
             assertFalse(event.has("blockReason"))
-            assertEquals("QUEUE_DELAY", event["confirmSource"].asString)
+            assertFalse(initial.has("batchId"))
+            assertEquals("NONE", event["confirmSource"].asString)
             val evidence = initial.getAsJsonObject("queueDelay")
             assertEquals(setOf("scheduledUptime", "observedUptime", "thresholdMs"), evidence.keySet())
             assertEquals(1_000L, evidence["scheduledUptime"].asLong)
@@ -152,10 +156,15 @@ class BlockEventStorageTest {
             assertTrue(written.first().contains("BLOCK-confirmed.json"))
             val files = dir.listFiles()!!
             assertEquals(3, files.size)
-            val batches = files.filter { it.name.startsWith("BLOCK_BATCH-") }
+            val batches = files.mapNotNull { file ->
+                val report = JsonParser.parseString(file.readText()).asJsonObject
+                if (!report.has("batchId")) return@mapNotNull null
+                assertEquals("BLOCK-${report["batchId"].asString}.json", file.name)
+                report
+            }
             assertEquals(2, batches.size)
-            assertEquals(setOf("first", "last"), batches.map { file ->
-                val events = JsonParser.parseString(file.readText()).asJsonObject.getAsJsonArray("events")
+            assertEquals(setOf("first", "last"), batches.map { report ->
+                val events = report.getAsJsonArray("events")
                 events.single().asJsonObject.get("eventId").asString
             }.toSet())
         } finally {

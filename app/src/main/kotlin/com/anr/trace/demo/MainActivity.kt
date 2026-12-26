@@ -45,7 +45,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.anr.trace.AnrEvent
 import com.anr.trace.AnrMonitor
-import com.anr.trace.ConfirmSource
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -66,8 +65,8 @@ class MainActivity : ComponentActivity() {
     private var latestEvent by mutableStateOf<String?>(null)
 
     private val eventListener: (AnrEvent) -> Unit = { event ->
-        val kind = if (event.confirmSource == ConfirmSource.QUEUE_DELAY) {
-            "${event.state} · ${event.confirmSource}"
+        val kind = if (event.queueDelay != null) {
+            "${event.state} · QUEUE_DELAY"
         } else event.state.name
         val summary = getString(R.string.event_summary, kind, event.eventId)
         mainHandler.post { latestEvent = summary }

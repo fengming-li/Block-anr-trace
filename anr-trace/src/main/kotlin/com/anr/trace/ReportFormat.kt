@@ -48,8 +48,7 @@ internal class SingleEventReport(
     val queueDelay: QueueDelayEvidence? = null,
 ) {
     fun fileIn(directory: File, id: String = events.single().eventId): File =
-        if (reportKind == "BLOCK" && queueDelay != null) File(directory, "Block-Delay-$id.json")
-        else reportFile(directory, reportKind, id)
+        reportFile(directory, reportKind, id)
 }
 
 internal fun AnrEvent.asReport() = SingleEventReport(
@@ -78,15 +77,8 @@ internal fun HistoricalAnrReport.asReport() = SingleEventReport(
     trace = trace,
 )
 
-private fun reportFile(directory: File, kind: String, id: String): File {
-    // 进程名已在 JSON 中，文件名只保留内容前缀和事件 ID 或批次 ID。
-    val prefix = when (kind) {
-        "ANR" -> "ANR-CPUInfo"
-        "ANR_EXIT" -> "ANR-EXIT-SystemInfo"
-        else -> kind
-    }
-    return File(directory, "$prefix-$id.json")
-}
+private fun reportFile(directory: File, kind: String, id: String): File =
+    File(directory, "$kind-$id.json")
 
 internal fun BlockBatch.writeTo(directory: File): File =
     reportFile(directory, reportKind, batchId).also { it.writeText(toJson()) }

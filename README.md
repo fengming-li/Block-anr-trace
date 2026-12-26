@@ -45,10 +45,10 @@ adb shell run-as com.anr.trace.demo ls files/anr_events
 
   `events[].detectorScheduling.baselineHistory` 按时间从早到晚保存迟到前最近 3 次正常基线（`lateMs < 5000`），没有历史时省略。`observedUptime` 是读取时刻，`lateMs` 是回调比计划晚到的毫秒数。`detectorRunningNs`、`detectorWaitNs`、`mainRunningNs`、`mainWaitNs` 是两个线程的累计计数，比较相邻两条的差值可了解迟到前的 CPU 使用和就绪等待情况。连续迟到时，增量起点会更新，历史列表不会被迟到读数覆盖。
 
-- **消息执行超时。** 一次分发达到 `stuckThresholdMs`（默认 300 ms）时开始采主线程栈，持续卡顿时渐进补抓。普通卡顿恢复后默认按 5 秒窗口合并到 `BLOCK_BATCH`。批次中的 `messages`、`samples` 和 `stackTable` 可用于还原同一条消息执行期间的栈变化。
-- **消息排队超时。** `queueDelayThresholdMs` 同时决定同步探针的投递周期和超时阈值，默认 5 秒，设为 0 或负数可关闭。探针到期仍在排队时采一次现场，单独写入 `Block-Delay-<事件ID>.json`，沿用普通 BLOCK 的采样率和启动配额。连续超时只采一次，检测到探针已执行后可记录下一次阻塞。
+- **消息执行超时。** 一次分发达到 `stuckThresholdMs`（默认 300 ms）时开始采主线程栈，持续卡顿时渐进补抓。普通卡顿恢复后默认按 5 秒窗口合并到 `BLOCK-<批次ID>.json`。批次和独立卡顿的 `reportKind` 都是 `BLOCK`，有 `batchId` 即为批次，即使只有一个事件。批次中的 `messages`、`samples` 和 `stackTable` 可用于还原同一条消息执行期间的栈变化。
+- **消息排队超时。** `queueDelayThresholdMs` 同时决定同步探针的投递周期和超时阈值，默认 5 秒，设为 0 或负数可关闭。探针到期仍在排队时采一次现场，单独写入 `BLOCK-<事件ID>.json`，沿用普通 BLOCK 的采样率和启动配额。连续超时只采一次，检测到探针已执行后可记录下一次阻塞。
 
-例如，`reportKind = BLOCK` 且 `events[].confirmSource = QUEUE_DELAY` 表示**主队列中的同步探针等到了阈值**。先用 `queueDelay.observedUptime - queueDelay.scheduledUptime` 算出检查时已等待的毫秒数，再看 `snapshots[].messages` 和主线程栈，判断这段时间是一条长消息占用主线程，还是多条短消息连续执行。
+`reportKind = BLOCK` 且存在顶层 `queueDelay` 对象表示**主队列中的同步探针等到了阈值**。此时 `events[].confirmSource = NONE`，快照的 `reason` 仍为 `QUEUE_DELAY`。先用 `queueDelay.observedUptime - queueDelay.scheduledUptime` 算出检查时已等待的毫秒数，再看 `snapshots[].messages` 和主线程栈，判断这段时间是一条长消息占用主线程，还是多条短消息连续执行。
 
 ## 发布与接入
 

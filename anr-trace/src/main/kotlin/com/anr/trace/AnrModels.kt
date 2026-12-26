@@ -67,7 +67,7 @@ data class QueueDelayEvidence(
     val thresholdMs: Long,
 )
 
-/** 确认来源。 */
+/** ANR 确认来源。普通消息超时和队列延迟均为 NONE。 */
 @Keep
 enum class ConfirmSource {
     /** 通过 ApplicationExitInfo 回捞确认。 */
@@ -85,7 +85,8 @@ enum class ConfirmSource {
     /** 未确认，仅用于内存中的候选和普通 BLOCK。 */
     NONE,
 
-    /** 普通同步探针的投递延迟达到阈值，用于 BLOCK 事件。 */
+    /** 保留旧版枚举以兼容已有调用方；新报告不再用它标识探针。 */
+    @Deprecated("通过 event.queueDelay != null 判断队列延迟")
     QUEUE_DELAY,
 }
 
@@ -310,7 +311,8 @@ data class BlockBatch(
     val createdWallTime: Long,
     val meta: EventMeta,
     val events: List<ReportEvent>,
-    val reportKind: String = "BLOCK_BATCH",
+    /** 与独立卡顿共用 BLOCK，批次通过 batchId 识别，即使只有一条事件。 */
+    val reportKind: String = AnrState.BLOCK.name,
     /** 批次内按 seq 合并后的主线程消息时间线。 */
     val messages: List<MessageEvent>,
     /** 每次卡顿首次现场的当前消息，按 messageId 与 samples 关联。 */

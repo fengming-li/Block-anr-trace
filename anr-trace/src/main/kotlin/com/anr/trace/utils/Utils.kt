@@ -1,5 +1,6 @@
 package com.anr.trace.utils
 
+import com.anr.trace.AnrSnapshot
 import com.anr.trace.stack.StackSample
 import com.google.gson.ExclusionStrategy
 import com.google.gson.FieldAttributes
@@ -38,8 +39,9 @@ private val localNonNullGson = buildDefaultGson().ignoreNullValue()
 fun buildDefaultGson(action: GsonBuilder.() -> GsonBuilder = { this }) = GsonBuilder().setLenient()
     .serializeSpecialFloatingPointValues()
     .setDateFormat(DATE_FORMAT)
-    // 只精简 BLOCK 样本的写出，保留旧文件的身份读取以及原始线程快照的所有字段。
-    .addSerializationExclusionStrategy(BlockSampleIdentity)
+    // 只精简写出，读取旧文件仍保留显式编码和线程身份。
+    .addSerializationExclusionStrategy(ReportWriteExclusions)
+    .registerTypeAdapterFactory(ReportJsonAdapter)
     .registerTypeAdapterFactory(LegacySnapshotReader)
     // 使用公开注册 API，保留原工具的字符串转换行为，避免依赖宿主工具库及 Gson 内部类。
     .registerTypeAdapter(String::class.java, CustomStringAdapter())
@@ -48,9 +50,12 @@ fun buildDefaultGson(action: GsonBuilder.() -> GsonBuilder = { this }) = GsonBui
 
 private const val DATE_FORMAT = "yyyy-MM-dd'T'HH:mm:ssZ"
 
-private object BlockSampleIdentity : ExclusionStrategy {
+private object ReportWriteExclusions : ExclusionStrategy {
     override fun shouldSkipClass(clazz: Class<*>) = false
 
-    override fun shouldSkipField(field: FieldAttributes) =
-        field.declaringClass == StackSample::class.java && (field.name == "tid" || field.name == "name")
+    override fun shouldSkipField(field: FieldAttributes) = when (field.declaringClass) {
+        StackSample::class.java -> field.name == "tid" || field.name == "name"
+        AnrSnapshot::class.java -> field.name == "stackEncoding"
+        else -> false
+    }
 }

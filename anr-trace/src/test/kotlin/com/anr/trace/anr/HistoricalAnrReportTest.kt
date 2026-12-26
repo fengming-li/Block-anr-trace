@@ -185,7 +185,7 @@ class HistoricalAnrReportTest {
             assertEquals(setOf("pid", "timestamp", "importance", "pssKb"),
                 exitInfo.keySet())
             assertEquals(1, directory.listFiles()!!.size)
-            assertEquals("ANR-EXIT-SystemInfo-${report.exitId}.json", file.name)
+            assertEquals("ANR_EXIT-${report.exitId}.json", file.name)
             // 相同历史退出重试只替换同名报告，不生成重复文件。
             HistoricalReportWriter.write(directory, report.copy(trace = report.trace.copy(text = "retry")))
             assertEquals(1, directory.listFiles()!!.size)
@@ -203,6 +203,21 @@ class HistoricalAnrReportTest {
             assertThrows(Exception::class.java) { HistoricalReportWriter.write(directory, report("replacement")) }
             assertEquals("original", JsonParser.parseString(file.readText()).asJsonObject
                 .getAsJsonObject("trace").get("text").asString)
+        } finally { directory.deleteRecursively() }
+    }
+
+    @Test fun legacyExitSurvivesIncompleteRetryUntilLinkedReportIsPublished() {
+        val directory = Files.createTempDirectory("historical-anr-legacy").toFile()
+        try {
+            val original = report("original ART trace")
+            val legacy = directory.resolve("ANR-EXIT-SystemInfo-${original.exitId}.json")
+            assertTrue(HistoricalReportWriter.write(directory, original).renameTo(legacy))
+            val retry = original.copy(trace = HistoricalTrace("UNAVAILABLE", maxBytes = 1024))
+            assertEquals(legacy, HistoricalReportWriter.write(directory, retry))
+            val linked = original.copy(eventId = "linked", associationStatus = "MATCHED_ART_TIME")
+            val saved = HistoricalReportWriter.write(directory, linked)
+            assertEquals("ANR_EXIT-linked.json", saved.name)
+            assertEquals(listOf(saved), directory.listFiles()!!.toList())
         } finally { directory.deleteRecursively() }
     }
 
