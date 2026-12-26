@@ -22,8 +22,8 @@ import org.junit.Test
 class MessageEventProtocolTest {
 
     @Test
-    fun `report version includes detector scheduling context`() {
-        assertEquals("0.44.0", AnrMonitorVersion.VALUE)
+    fun `report version includes host build metadata`() {
+        assertEquals("0.45.0", AnrMonitorVersion.VALUE)
     }
 
     @Test
@@ -164,7 +164,7 @@ class MessageEventProtocolTest {
             assertFalse(json.contains("\"checkTimes\""))
             val meta = com.google.gson.JsonParser.parseString(json).asJsonObject.getAsJsonObject("meta")
             assertEquals(AnrMonitorVersion.VALUE, meta["libVersion"].asString)
-            assertEquals(setOf("libVersion", "channel", "androidSdk"), meta.keySet())
+            assertEquals(setOf("libVersion", "channel", "androidSdk", "buildType", "versionName", "versionCode"), meta.keySet())
             assertTrue(json.contains("\"currentMessage\""))
             assertTrue(json.contains("\"messageId\":7"))
             assertFalse(json.contains("\"threads\""))

@@ -16,8 +16,6 @@ internal data class HistoricalAnrReport(
     // 记录本次回捞环境，不能假定历史进程与当前进程使用相同版本。
     val meta: EventMeta = EventMeta(channel = "EXIT_INFO"),
     val associationStatus: String = "UNLINKED",
-    // 仅在关联到带构建类型的实时 ANR 后回填，避免把当前安装版本归给历史进程。
-    val type: String = "unknown",
     /** 系统退出记录的稳定去重键，关联后 eventId 与实时报告共用，exitId 不变。 */
     val exitId: String = eventId,
 )

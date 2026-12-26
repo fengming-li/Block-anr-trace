@@ -34,7 +34,6 @@ internal fun AnrEvent.reportEvent() = ReportEvent(
 internal class SingleEventReport(
     val reportKind: String,
     val processName: String,
-    val type: String,
     val createdWallTime: Long,
     val meta: EventMeta,
     val events: List<ReportEvent>,
@@ -56,7 +55,6 @@ internal class SingleEventReport(
 internal fun AnrEvent.asReport() = SingleEventReport(
     reportKind = state.name,
     processName = processName,
-    type = type,
     createdWallTime = createdWallTime,
     meta = meta,
     events = listOf(reportEvent()),
@@ -70,7 +68,6 @@ internal fun AnrEvent.asReport() = SingleEventReport(
 internal fun HistoricalAnrReport.asReport() = SingleEventReport(
     reportKind = "ANR_EXIT",
     processName = processName,
-    type = type,
     createdWallTime = collectedWallTime,
     meta = meta,
     // 回捞成功后文件名跟随实时事件，稳定的 exitId 仍用于退出记录去重。

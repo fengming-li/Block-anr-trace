@@ -56,9 +56,6 @@ object AnrMonitor {
     private var storage: AnrEventStorage? = null
     private var application: Application? = null
 
-    @Volatile
-    private var reportType: String = "unknown"
-
     private val listeners = mutableListOf<(AnrEvent) -> Unit>()
 
     /** 前台 Activity 计数，用于区分前后台阈值。 */
@@ -87,8 +84,6 @@ object AnrMonitor {
 
     private fun setup(application: Application) {
         this.application = application
-        // SDK 常以 release 发布，必须读取宿主标记，避免把调试应用的报告误归线上。
-        reportType = HostBuildType.fromApplicationFlags(application.applicationInfo.flags)
         application.registerActivityLifecycleCallbacks(ForegroundTracker)
 
         val newTimeline = MainThreadTimeline(config)
@@ -102,11 +97,12 @@ object AnrMonitor {
             timeline = newTimeline,
         )
         val signalRef = AtomicReference<SignalAnrDetector?>(null)
+        // 两个检测器共享一次包信息查询，初始化时不阻塞主线程。
+        val hostMeta by lazy { readHostMeta(application) }
         val metaProvider = {
             val signal = signalRef.get()
-            EventMeta(
+            hostMeta.copy(
                 channel = "${newCollector.channelName}+${signal?.channelName ?: "SIGQUIT_UNAVAILABLE"}",
-                androidSdk = Build.VERSION.SDK_INT,
             )
         }
         // 关联范围与时间线生命周期一致，重启或重新初始化后复用的消息序号不能串联。
@@ -157,12 +153,30 @@ object AnrMonitor {
         AnrLog.v("initialized, channel=${newCollector.channelName}+${newSignalDetector.channelName}")
     }
 
+    @Suppress("DEPRECATION")
+    private fun readHostMeta(application: Application): EventMeta {
+        val meta = EventMeta(
+            androidSdk = Build.VERSION.SDK_INT,
+            buildType = HostBuildType.fromApplicationFlags(application.applicationInfo.flags),
+        )
+        return runCatching {
+            val info = application.packageManager.getPackageInfo(application.packageName, 0)
+            meta.copy(
+                versionName = info.versionName ?: meta.versionName,
+                versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    info.longVersionCode
+                } else {
+                    info.versionCode.toLong()
+                },
+            )
+        }.getOrDefault(meta)
+    }
+
     private fun handleEvent(event: AnrEvent) {
         dispatchEvent(event, applyBlockSampling = true)
     }
 
-    private fun handleCurrentAnrReport(rawEvent: AnrEvent, completed: Boolean) {
-        val event = rawEvent.copy(type = reportType)
+    private fun handleCurrentAnrReport(event: AnrEvent, completed: Boolean) {
         // 首次先保存确认依据；只有系统摘要完成或超时才通知 listener，避免同一 ANR 重复计数。
         storage?.saveCurrentAnr(event)
         if (completed) {
@@ -179,10 +193,8 @@ object AnrMonitor {
         dispatchEvent(event, applyBlockSampling = false)
     }
 
-    private fun dispatchEvent(rawEvent: AnrEvent, applyBlockSampling: Boolean) {
+    private fun dispatchEvent(event: AnrEvent, applyBlockSampling: Boolean) {
         runCatching {
-            // 在统一出口填充，确保普通/确认 BLOCK、ANR 和 listener 类型一致。
-            val event = rawEvent.copy(type = reportType)
             // 普通卡顿事件量大，按采样率上报；ANR 确认触发的历史 BLOCK 强制保存。
             if (BlockEventSampling.shouldDrop(
                     event = event,
@@ -270,7 +282,6 @@ object AnrMonitor {
         timeline = null
         storage = null
         application = null
-        reportType = "unknown"
         resumedCount = 0
         currentScene = null
         initialized = false

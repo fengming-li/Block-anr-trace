@@ -26,10 +26,13 @@ import org.junit.Test
 
 class ReportFormatTest {
     private val id = "7352f51f-7608-389c-b4e1-03f7fbecc23d"
-    private val meta = EventMeta(channel = "PRINTER+SIGQUIT", androidSdk = 34)
+    private val meta = EventMeta(
+        channel = "PRINTER+SIGQUIT", androidSdk = 34,
+        buildType = "release", versionName = "1.3.2.48", versionCode = 1030248L,
+    )
     private val block = AnrEvent(
         id, "app", AnrState.BLOCK, ConfirmSource.SIGQUIT_QUEUE_BLOCKED,
-        scene = "Home", type = "release", messageId = 2121, meta = meta, createdWallTime = 1000L,
+        scene = "Home", messageId = 2121, meta = meta, createdWallTime = 1000L,
         snapshots = listOf(AnrSnapshot(SnapshotReason.BLOCK_SUSPECT, 200, 900)
             .withSamples(listOf(ThreadSnapshot(42, "main", "RUNNABLE", stack = listOf("A.run(A.kt:1)"),
                 boundMessageId = 2121, captureUptime = 200, captureWallTime = 900)))),
@@ -41,12 +44,16 @@ class ReportFormatTest {
         assertEquals(kind, json["reportKind"].asString)
         assertEquals("app", json["processName"].asString)
         assertEquals(time, json["createdWallTime"].asLong)
-        assertEquals("release", json["type"].asString)
         val info = json.getAsJsonObject("meta")
+        assertEquals("release", info["buildType"].asString)
+        assertEquals("1.3.2.48", info["versionName"].asString)
+        assertTrue(info["versionCode"].asJsonPrimitive.isNumber)
+        assertEquals(1030248L, info["versionCode"].asLong)
         assertEquals(34, info["androidSdk"].asInt)
         assertEquals(if (kind == "ANR_EXIT") "EXIT_INFO" else meta.channel, info["channel"].asString)
         assertEquals(AnrMonitorVersion.VALUE, info["libVersion"].asString)
-        for (key in listOf("eventId", "messageId", "reportId", "state", "protocolVersion",
+        for (key in listOf("type", "buildType", "versionName", "versionCode",
+            "eventId", "messageId", "reportId", "state", "protocolVersion",
             "associationStatus", "blockEventIds", "scene", "foreground", "confirmSource", "blockEventId")) {
             assertFalse("Unexpected top-level $key", json.has(key))
         }
@@ -59,6 +66,12 @@ class ReportFormatTest {
             assertFalse(entry.asJsonObject.has("trace"))
         }
         return json
+    }
+
+    @Test fun batchDoesNotAttributeMixedBuildsToFirstEvent() {
+        val other = block.copy(meta = meta.copy(buildType = "debug", versionCode = 1030249L))
+        val batch = BlockBatchBuilder.build("batch", 4000, listOf(block, other), -1)
+        assertEquals(EventMeta(channel = meta.channel, androidSdk = 34), batch.meta)
     }
 
     @Test fun workerProcessNameStaysInPayloadOnly() {
@@ -100,8 +113,8 @@ class ReportFormatTest {
             val exit = HistoricalAnrReport(id, "app", 3000, 600,
                 HistoricalExitDetails(42, 2000, 100, 123),
                 HistoricalTrace("COMPLETE", "ART", 3, 1024),
-                meta = EventMeta(channel = "EXIT_INFO", androidSdk = 34),
-                type = anr.type, exitId = "exit-1", associationStatus = "MATCHED_ART_TIME")
+                meta = anr.meta.copy(channel = "EXIT_INFO"),
+                exitId = "exit-1", associationStatus = "MATCHED_ART_TIME")
             val history = checkFile(HistoricalReportWriter.write(directory, exit), "ANR_EXIT", "ANR-EXIT-SystemInfo-$id.json", 3000)
             assertEquals("exit-1", history["exitId"].asString)
             assertFalse(history.has("collectorType"))

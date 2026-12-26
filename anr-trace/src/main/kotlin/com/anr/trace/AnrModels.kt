@@ -292,8 +292,6 @@ data class AnrEvent(
     val queueBlockEvidence: QueueBlockEvidence? = null,
     val snapshots: List<AnrSnapshot> = emptyList(),
     val meta: EventMeta = EventMeta(),
-    /** 宿主可调试类型：debug / release；手工构造未指定时为 unknown，不能误归线上数据。 */
-    val type: String = "unknown",
     /** 当前 ANR 的系统摘要；历史原始 ART trace 由独立 ANR_EXIT 报告承载。 */
     val systemAnrInfo: SystemAnrInfo? = null,
     /** 信号接收时或 BLOCK 采样时绑定的消息，仅在本次监控会话内有效。 */
@@ -321,8 +319,6 @@ data class BlockBatch(
     val stackTable: List<StackTableEntry>,
     val samples: List<StackSample>,
     val stackEncoding: String = "DICTIONARY_V1",
-    /** 批次所属宿主类型，与 [AnrEvent.type] 一致，用于平台过滤。 */
-    val type: String = "unknown",
     /** 分窗口的连续命中的栈顶片段，首末索引直接指向本批次 samples。 */
     val methodTraces: List<BlockMethodTrace> = emptyList(),
 )
@@ -334,6 +330,10 @@ data class EventMeta(
     /** 实际生效的采集通道。 */
     val channel: String = "NONE",
     val androidSdk: Int = 0,
+    /** 事件发生时宿主的构建信息。未关联的历史事件不能使用当前安装版本。 */
+    val buildType: String = "unknown",
+    val versionName: String = "unknown",
+    val versionCode: Long = 0L,
 )
 
 /** 库版本号，随协议变更递增，便于后端区分数据格式。 */

@@ -13,6 +13,10 @@ import java.util.UUID
 internal object AnrExitLinks {
     private const val LIMIT = 64
     private const val TOLERANCE_MS = 2_000L
+
+    private data class Candidate(val eventId: String, val buildType: String, val version: HostVersion?)
+    private data class HostVersion(val name: String, val code: Long)
+
     private val header = Regex(
         """(?m)^----- pid (\d+) at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d{1,9})?[+-]\d{2}:?\d{2}) -----\r?\nCmd line: ([^\r\n]+)""",
     )
@@ -38,8 +42,10 @@ internal object AnrExitLinks {
         val wall = info.captureWallTime - delay
         val suffix = "|${event.eventId}"
         if (wall <= 0 || records.any { it.endsWith(suffix) }) return records
-        // 回捞时应用可能已更新或原报告已上传，随信号保存原类型，末尾保留事件 ID 供去重。
-        return (records + "$wall|${info.pid}|${buildType(event.type)}|${event.eventId}")
+        // 回捞时应用可能已更新或原报告已上传，随信号保存原构建信息。
+        val meta = event.meta
+        val record = "$wall|${info.pid}|${buildType(meta.buildType)}|${meta.versionCode}|${meta.versionName}$suffix"
+        return (records + record)
             .sortedByDescending { it.substringBefore('|').toLongOrNull() ?: 0L }
             .take(LIMIT).toSet()
     }
@@ -72,18 +78,29 @@ internal object AnrExitLinks {
         if (time <= 0L || time > report.exitInfo.timestamp + TOLERANCE_MS) return report
         // 同一进程可能收到多次信号；只能接受唯一候选，不允许把索引内容直接用作文件路径。
         val candidates = records.mapNotNull { record ->
-            val parts = record.split('|')
-            // 同时读取旧的 wall|pid|eventId 和新的 wall|pid|type|eventId。
-            if (parts.size !in 3..4 || parts[1] != pid) return@mapNotNull null
+            // 先取末尾 ID，再限制分割次数，保留版本名里的 |，兼容缺少版本或类型的旧索引。
+            val id = record.substringAfterLast('|')
+            val parts = record.substringBeforeLast('|').split('|', limit = 5)
+            if (parts.getOrNull(1) != pid) return@mapNotNull null
             val signalTime = parts[0].toLongOrNull() ?: return@mapNotNull null
             if (signalTime !in (time - TOLERANCE_MS)..(time + TOLERANCE_MS)) return@mapNotNull null
-            val id = parts.last()
             if (runCatching { UUID.fromString(id).toString() }.getOrNull() != id) return@mapNotNull null
-            id to if (parts.size == 4) buildType(parts[2]) else "unknown"
+            val version = when (parts.size) {
+                2, 3 -> null
+                5 -> HostVersion(parts[4], parts[3].toLongOrNull() ?: return@mapNotNull null)
+                else -> return@mapNotNull null
+            }
+            Candidate(id, buildType(parts.getOrNull(2)), version)
         }
-        val id = candidates.map { it.first }.distinct().singleOrNull() ?: return report
-        // 仅在同一事件的已知类型一致时回填，不能用本次启动的构建类型兜底。
-        val type = candidates.map { it.second }.filterNot { it == "unknown" }.distinct().singleOrNull() ?: "unknown"
-        return report.copy(eventId = id, associationStatus = "MATCHED_ART_TIME", type = type)
+        val id = candidates.map { it.eventId }.distinct().singleOrNull() ?: return report
+        // 仅回填同一事件中无冲突的已知信息。
+        val type = candidates.map { it.buildType }.filterNot { it == "unknown" }.distinct().singleOrNull()
+        val version = candidates.mapNotNull { it.version }.distinct().singleOrNull()
+        val meta = report.meta.copy(
+            buildType = type ?: "unknown",
+            versionName = version?.name ?: "unknown",
+            versionCode = version?.code ?: 0L,
+        )
+        return report.copy(eventId = id, associationStatus = "MATCHED_ART_TIME", meta = meta)
     }
 }

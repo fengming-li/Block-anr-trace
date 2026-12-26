@@ -27,6 +27,8 @@ AnrTrace 是用于定位 Android 主线程卡顿和 ANR 的 SDK。它把主线�
 adb shell run-as com.anr.trace.demo ls files/anr_events
 ```
 
+报告的 `meta.buildType` 取代原来的顶层 `type`，按宿主的可调试标记区分 `debug` 和 `release`。`meta.versionName` 和数字字段 `meta.versionCode` 来自宿主安装包。`ANR_EXIT` 从匹配的实时 ANR 恢复原构建信息。无法确定时，字符串字段为 `unknown`，版本号为 `0`。
+
 ## 如何定位一次 ANR
 
 1. **确认触发依据。** 在 `reportKind = ANR` 的报告里查看 `events[].confirmSource`。SDK 收到外部 `SIGQUIT` 后，若发现主队列队首已超时，或查到本进程处于 `NOT_RESPONDING`，就记录实时 ANR。系统摘要可用时，`systemAnrInfo.shortMsg` 和 `longMsg` 提供系统记录的原因和上下文。
@@ -74,7 +76,7 @@ dependencyResolutionManagement {
 
 ```kotlin
 dependencies {
-    implementation("com.anr.trace:block-anr-trace:0.44.0")
+    implementation("com.anr.trace:block-anr-trace:0.45.0")
 }
 ```
 

@@ -4,6 +4,7 @@ import com.anr.trace.AnrEvent
 import com.anr.trace.AnrMonitorConfig
 import com.anr.trace.AnrState
 import com.anr.trace.ConfirmSource
+import com.anr.trace.EventMeta
 import com.anr.trace.SignalEvidence
 import com.anr.trace.SystemAnrInfo
 import com.anr.trace.anr.HistoricalAnrIdentity
@@ -139,7 +140,9 @@ class AnrReportLinkTest {
     @Test fun matchesArtTimeEvenAfterUploadAndDelayedExitPreservingStableDedupId() {
         val directory = Files.createTempDirectory("anr-correlation").toFile()
         try {
-            val original = signal().copy(type = "release")
+            val original = signal().copy(meta = EventMeta(
+                buildType = "release", versionName = "1.3.2.48", versionCode = 1030248L,
+            ))
             val current = CurrentAnrReportWriter.write(directory, original)
             assertEquals("ANR-CPUInfo-$eventId.json", current.name)
             val records = AnrExitLinks.remember(emptySet(), original)
@@ -156,7 +159,12 @@ class AnrReportLinkTest {
             assertEquals("ANR-EXIT-SystemInfo-$eventId.json", file.name)
             val json = JsonParser.parseString(file.readText()).asJsonObject
             assertEquals(exit.exitId, json["exitId"].asString)
-            assertEquals("release", json["type"].asString)
+            assertFalse(json.has("type"))
+            val meta = json.getAsJsonObject("meta")
+            assertEquals("release", meta["buildType"].asString)
+            assertEquals("1.3.2.48", meta["versionName"].asString)
+            assertEquals(1030248L, meta["versionCode"].asLong)
+            assertEquals("EXIT_INFO", meta["channel"].asString)
             assertFalse(json.has("collectorType"))
             assertEquals(file, HistoricalReportWriter.write(directory, linked))
             assertEquals(1, directory.listFiles()!!.size)
@@ -183,12 +191,13 @@ class AnrReportLinkTest {
 
     @Test fun linkedExitUsesOriginalTypeAndKeepsFirstSignalOnRetry() {
         for (type in listOf("debug", "release", "unknown")) {
-            val event = signal().copy(type = type)
+            val meta = EventMeta(buildType = type, versionName = "测试|beta", versionCode = 1L shl 33)
+            val event = signal().copy(meta = meta)
             val records = AnrExitLinks.remember(emptySet(), event)
-            assertEquals(records, AnrExitLinks.remember(records, event.copy(type = "unknown")))
+            assertEquals(records, AnrExitLinks.remember(records, event.copy(meta = EventMeta())))
             val linked = AnrExitLinks.associate(history(), records)
             assertEquals(eventId, linked.eventId)
-            assertEquals(type, linked.type)
+            assertEquals(meta.copy(channel = "EXIT_INFO"), linked.meta)
         }
     }
 
@@ -198,13 +207,26 @@ class AnrReportLinkTest {
             val linked = AnrExitLinks.associate(history(), setOf(record))
             assertEquals(eventId, linked.eventId)
             assertEquals("MATCHED_ART_TIME", linked.associationStatus)
-            assertEquals("unknown", linked.type)
+            assertEquals(EventMeta(channel = "EXIT_INFO"), linked.meta)
         }
-        val records = AnrExitLinks.remember(emptySet(), signal().copy(type = "debug"))
-        assertEquals("debug", AnrExitLinks.associate(history(), records + legacy).type)
-        assertEquals("unknown", AnrExitLinks.associate(history(), records + "$signalTime|42|release|$eventId").type)
+        val old = "$signalTime|42|debug|$eventId"
+        assertEquals(EventMeta(channel = "EXIT_INFO", buildType = "debug"),
+            AnrExitLinks.associate(history(), setOf(old)).meta)
+        val records = AnrExitLinks.remember(emptySet(), signal().copy(meta = EventMeta(buildType = "debug")))
+        assertEquals("debug", AnrExitLinks.associate(history(), records + legacy).meta.buildType)
+        assertEquals("unknown", AnrExitLinks.associate(history(), records + "$signalTime|42|release|$eventId").meta.buildType)
         val other = "$signalTime|42|${UUID.randomUUID()}"
         assertEquals(history(), AnrExitLinks.associate(history(), records + other))
+    }
+
+    @Test fun conflictingVersionsKeepOnlyTheKnownBuildType() {
+        val first = EventMeta(buildType = "release", versionName = "1.0", versionCode = 1)
+        val second = first.copy(versionName = "2.0", versionCode = 2)
+        val records = AnrExitLinks.remember(emptySet(), signal().copy(meta = first)) +
+            AnrExitLinks.remember(emptySet(), signal().copy(meta = second))
+        val linked = AnrExitLinks.associate(history(), records)
+        assertEquals(eventId, linked.eventId)
+        assertEquals(EventMeta(channel = "EXIT_INFO", buildType = "release"), linked.meta)
     }
 
     @Test fun rejectsAmbiguousStaleWrongPidWrongProcessAndMalformedEvidence() {

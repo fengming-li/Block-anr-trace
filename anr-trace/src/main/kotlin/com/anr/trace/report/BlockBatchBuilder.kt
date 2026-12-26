@@ -61,15 +61,27 @@ internal object BlockBatchBuilder {
             processName = events.firstOrNull()?.processName.orEmpty(),
             createdWallTime = createdWallTime,
             // 同一批次来自同一进程，按事件保留页面和前后台，避免后一次覆盖前一次。
-            meta = events.firstOrNull()?.meta ?: EventMeta(),
+            meta = batchMeta(events),
             events = events.filter { it.state == AnrState.BLOCK }.map { it.reportEvent() },
             messages = messagesBySeq.values.sortedBy(MessageEvent::seq),
             currentMessages = currentMessagesById.values.toList(),
             stackTable = samples.stackTable(),
             samples = samples.samples(),
             methodTraces = methodTraces,
-            // 正常批次来自同一宿主；类型缺失或混合时保留未知，避免平台误归 release。
-            type = events.firstOrNull()?.type?.takeIf { type -> events.all { it.type == type } } ?: "unknown",
+        )
+    }
+
+    private fun batchMeta(events: List<AnrEvent>): EventMeta {
+        val first = events.firstOrNull()?.meta ?: return EventMeta()
+        // 混合批次不能用首条事件的构建信息代表整批。
+        val sameType = events.all { it.meta.buildType == first.buildType }
+        val sameVersion = events.all {
+            it.meta.versionName == first.versionName && it.meta.versionCode == first.versionCode
+        }
+        return first.copy(
+            buildType = if (sameType) first.buildType else "unknown",
+            versionName = if (sameVersion) first.versionName else "unknown",
+            versionCode = if (sameVersion) first.versionCode else 0L,
         )
     }
 
