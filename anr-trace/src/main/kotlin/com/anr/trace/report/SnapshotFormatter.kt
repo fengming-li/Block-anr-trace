@@ -50,7 +50,8 @@ internal object SnapshotFormatter {
 
     private fun describeMessage(event: MessageEvent): String = when (event.type) {
         MessageEventType.WINDOW -> pad("WINDOW") +
-            "count=${event.count} cpu=${event.cpuDuration}ms wall=${event.wallDuration}ms"
+            "count=${event.count} cpu=${event.cpuDuration}ms wall=${event.wallDuration}ms" +
+            (event.msg?.let { " firstMsg=$it" } ?: "")
 
         MessageEventType.IDLE -> pad("IDLE") +
             "count=${event.count} wall=${event.wallDuration}ms"

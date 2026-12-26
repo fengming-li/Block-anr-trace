@@ -74,6 +74,10 @@ internal class MainThreadTimeline(
     @Volatile
     private var windowMsgCount: Int = 0
 
+    /** 只保留首条短消息的 Printer 原文引用，快照和窗口落盘共用。 */
+    @Volatile
+    private var windowFirstMsg: String? = null
+
     /** 上一条已生成记录对应的 CPU 时钟读数；只在主线程访问。 */
     private var lastRecordCpuTime: Long = CPU_TIME_UNSET
 
@@ -193,6 +197,7 @@ internal class MainThreadTimeline(
     private fun accumulate(startUptime: Long, endUptime: Long) {
         if (windowMsgCount == 0) {
             windowStart = startUptime
+            windowFirstMsg = currentMsg
         }
         windowMsgCount++
         windowEndUptime = endUptime
@@ -223,10 +228,11 @@ internal class MainThreadTimeline(
                 // 遇到 IDLE 时 CPU 采样晚于窗口终点，只限制上限以保留未知值 -1。
                 cpuDuration = cpuDuration.coerceAtMost(wallDuration),
                 wallDuration = wallDuration,
-                msg = null,
+                msg = windowFirstMsg,
             )
         )
         windowMsgCount = 0
+        windowFirstMsg = null
         windowEndUptime = 0L
     }
 
@@ -277,7 +283,7 @@ internal class MainThreadTimeline(
             // 尚未生成的窗口不能从快照线程读取主线程 CPU 时钟，明确标记为未知。
             cpuDuration = CPU_DURATION_UNKNOWN,
             wallDuration = (windowEndUptime - intervalStartUptime).coerceAtLeast(0L),
-            msg = null,
+            msg = windowFirstMsg,
         )
     }
 

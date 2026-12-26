@@ -249,6 +249,7 @@ class MessageEventDurationTest {
         timeline.onDispatchEnd(endUptime = 1_040L)
 
         val pending = timeline.snapshotMessages().single()
+        assertEquals("first", pending.msg)
         assertEquals(-1L, pending.cpuDuration)
         assertEquals(40L, pending.wallDuration)
         assertEquals(1, cpuClock.readCount)
@@ -263,7 +264,7 @@ class MessageEventDurationTest {
         assertEquals(110L, event.wallDuration)
         assertEquals(1_000L, event.startUptime)
         assertEquals(2, event.count)
-        assertNull(event.msg)
+        assertEquals("first", event.msg)
         assertEquals(2, cpuClock.readCount)
     }
 
@@ -310,6 +311,7 @@ class MessageEventDurationTest {
             events.map { it.type },
         )
         assertEquals(listOf(1, 0, 1), events.map { it.count })
+        assertEquals(listOf("first", null, "second"), events.map { it.msg })
         assertEquals(30L, events[0].cpuDuration)
         assertEquals(40L, events[0].wallDuration)
         assertEquals(1_000L, events[0].startUptime)
@@ -344,6 +346,7 @@ class MessageEventDurationTest {
         val event = timeline.snapshotMessages().single()
         assertEquals(MessageEventType.WINDOW, event.type)
         assertEquals(159L, event.wallDuration)
+        assertEquals("first", event.msg)
         assertEquals(-1L, event.cpuDuration)
         assertEquals(2, event.count)
         assertEquals(1, cpuClock.readCount)
@@ -436,6 +439,7 @@ class MessageEventDurationTest {
 
         val events = timeline.snapshotMessages()
         assertEquals(listOf(MessageEventType.WINDOW, MessageEventType.COMPONENT), events.map { it.type })
+        assertEquals("ordinary", events[0].msg)
         assertEquals(30L, events[0].wallDuration)
         assertEquals(-1L, events[0].cpuDuration)
         assertEquals(1_030L, events[1].startUptime)

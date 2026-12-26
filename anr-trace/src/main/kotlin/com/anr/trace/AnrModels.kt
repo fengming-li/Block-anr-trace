@@ -146,7 +146,7 @@ data class MessageEvent(
     val cpuDuration: Long = 0L,
     /** SLOW/COMPONENT 为本次分发耗时，WINDOW 为聚合区间时长，IDLE 为调度空档时长。 */
     val wallDuration: Long = 0L,
-    /** Looper Printer 开始时的原始内容；WINDOW 与 IDLE 为 null。 */
+    /** Looper Printer 分发原文；WINDOW 仅保留窗口首条短消息，IDLE 为 null。 */
     val msg: String? = null,
 )
 
