@@ -50,6 +50,8 @@ adb shell run-as com.anr.trace.demo ls files/anr_events
 
 `reportKind = BLOCK` 且存在顶层 `queueDelay` 对象表示**主队列中的同步探针等到了阈值**。此时 `events[].confirmSource = NONE`，快照的 `reason` 仍为 `QUEUE_DELAY`。先用 `queueDelay.observedUptime - queueDelay.scheduledUptime` 算出检查时已等待的毫秒数，再看 `snapshots[].messages` 和主线程栈，判断这段时间是一条长消息占用主线程，还是多条短消息连续执行。
 
+`currentMessage.elapsed`（合批后为 `currentMessages[].elapsed`）会随同一消息的有效补采推进；消息结束收口时，使用匹配 `messageId` 和起点的结束记录回填完整耗时，不会一直停留在首采的约 300 ms。若没有取得结束记录，则保留最近观测的已执行下界。快照的 `captureUptime` / `captureWallTime` 仍表示首采现场时间，各次补采时间保留在 `samples` 中。
+
 ## 发布与接入
 
 在 SDK 项目执行下列任务，将 Release AAR、源码包和依赖元数据写入根目录下的 `build/repo`。

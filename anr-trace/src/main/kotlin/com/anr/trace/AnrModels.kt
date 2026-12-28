@@ -211,11 +211,11 @@ data class ThreadSnapshot(
     val timeoutEnteredUptime: Long? = null,
 )
 
-/** 当前正在执行的消息；只暴露原始 Printer 内容，不解析系统字符串。 */
+/** 首采定位的消息；保留原始 Printer 内容，耗时随后续观测和结束记录更新。 */
 @Keep
 data class CurrentMessage(
     val startUptime: Long,
-    /** 已执行墙钟时长 = 快照时刻 - 开始时刻。 */
+    /** 执行时长（ms）：补采推进到最近观测；恢复收口后为完整耗时，未取得结束记录时为下界。 */
     val elapsed: Long,
     val msg: String?,
     /** 消息分发序号，对应 [MessageEvent.messageId]，便于把当前消息与抓到的栈关联。 */

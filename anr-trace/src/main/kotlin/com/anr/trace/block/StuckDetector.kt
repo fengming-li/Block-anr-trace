@@ -12,6 +12,7 @@ import com.anr.trace.ConfirmSource
 import com.anr.trace.DetectorScheduling
 import com.anr.trace.EventMeta
 import com.anr.trace.MessageEvent
+import com.anr.trace.MessageEventType
 import com.anr.trace.QueueDelayEvidence
 import com.anr.trace.SnapshotReason
 import com.anr.trace.anr.SignalAnrDetector
@@ -61,7 +62,7 @@ internal class StuckDetector(
     private data class SuspectState(
         val eventId: String,
         val messageId: Long,
-        val snapshot: AnrSnapshot,
+        var snapshot: AnrSnapshot,
         val samples: BlockStackBuffer,
         var supplementalSampleCount: Int = 0,
         var detectorScheduling: DetectorScheduling? = null,
@@ -243,6 +244,9 @@ internal class StuckDetector(
         val stack = capturer.captureMainStackOnly()
         if (stack.boundMessageId == state.messageId) {
             state.samples.add(stack, dueAt, enteredAt)
+            state.snapshot = BlockSnapshotMerger.updateCurrentMessage(
+                state.snapshot, stack.boundMessageId, stack.captureUptime,
+            )
             // 去重只减少内容，重复命中仍计入采样上限，避免无限累积时间点。
             state.supplementalSampleCount++
         }
@@ -409,14 +413,41 @@ internal inline fun runStuckCheck(
 
 /**
  * 将已去重的首次及补抓采样交接为不可变报告；不分析调用树，不复制帧字符串。
- * 普通恢复时用 recoveredMessages 刷新该快照的时间线；确认时不传，保留未恢复现场。
+ * 补采只推进同一消息的 elapsed，保留首采上下文与每次采样自身的时间。
+ * 普通恢复时从 recoveredMessages 回填真实完整耗时；没有结束记录时保持最近观测下界。
  */
 internal object BlockSnapshotMerger {
+    /** 用同一消息的有效采样时间推进耗时；未知、错配或过期样本不能覆盖已有进度。 */
+    fun updateCurrentMessage(snapshot: AnrSnapshot, messageId: Long, captureUptime: Long?): AnrSnapshot {
+        val current = snapshot.currentMessage ?: return snapshot
+        if (current.messageId <= 0L || current.messageId != messageId ||
+            captureUptime == null || current.startUptime < 0L || captureUptime < current.startUptime) return snapshot
+        val elapsed = captureUptime - current.startUptime
+        if (elapsed <= current.elapsed) return snapshot
+        return snapshot.copy(currentMessage = current.copy(elapsed = elapsed))
+    }
+
     fun merge(
         snapshot: AnrSnapshot,
         samples: BlockStackBuffer,
         recoveredMessages: List<MessageEvent>? = null,
     ): AnrSnapshot {
-        return samples.snapshot(snapshot).copy(messages = recoveredMessages ?: snapshot.messages)
+        val captured = samples.snapshot(snapshot)
+        val latestSample = captured.samples.asSequence()
+            .filter { it.boundMessageId == captured.currentMessage?.messageId }
+            .mapNotNull { it.captureUptime }
+            .maxOrNull()
+        val updated = updateCurrentMessage(captured, captured.currentMessage?.messageId ?: 0L, latestSample)
+        val current = updated.currentMessage
+        val completed = recoveredMessages?.lastOrNull {
+            current != null && current.messageId > 0L && it.messageId == current.messageId &&
+                it.startUptime == current.startUptime && it.wallDuration >= 0L &&
+                it.type in listOf(MessageEventType.SLOW, MessageEventType.COMPONENT)
+        }
+        return updated.copy(
+            messages = recoveredMessages ?: snapshot.messages,
+            // 结束记录是完整耗时，不能用检测线程收口时刻或误跨结束边界的样本扩大它。
+            currentMessage = if (completed != null) current?.copy(elapsed = completed.wallDuration) else current,
+        )
     }
 }

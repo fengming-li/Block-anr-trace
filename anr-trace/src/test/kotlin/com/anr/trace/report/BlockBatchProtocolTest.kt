@@ -13,6 +13,8 @@ import com.anr.trace.MessageEventType
 import com.anr.trace.SnapshotReason
 import com.anr.trace.ThreadSnapshot
 import com.anr.trace.asReport
+import com.anr.trace.block.BlockSnapshotMerger
+import com.anr.trace.stack.BlockStackBuffer
 import com.anr.trace.stack.resolveThreads
 import com.anr.trace.stack.withSamples
 import com.anr.trace.utils.fromLocalJson
@@ -55,6 +57,33 @@ class PendingBlockBatchTest {
 }
 
 class BlockBatchProtocolTest {
+
+    @Test
+    fun `batch json carries progressed then completed current message duration instead of first sample elapsed`() {
+        val initial = AnrSnapshot(
+            SnapshotReason.BLOCK_SUSPECT, captureUptime = 1_301L, captureWallTime = 10_301L,
+            currentMessage = CurrentMessage(1_000L, 301L, "running", 42L),
+        )
+        val samples = BlockStackBuffer().apply {
+            add(stack(42L, "same-stack").copy(captureUptime = 1_301L))
+            add(stack(42L, "same-stack").copy(captureUptime = 2_800L))
+        }
+        val unfinished = BlockSnapshotMerger.merge(initial, samples)
+        val completed = BlockSnapshotMerger.merge(initial, samples, listOf(
+            MessageEvent(1L, MessageEventType.SLOW, 1_000L, messageId = 42L, wallDuration = 2_000L),
+        ))
+        for ((snapshot, elapsed) in listOf(unfinished to 1_800L, completed to 2_000L)) {
+            val event = event(emptyList(), emptyList()).copy(messageId = 42L, snapshots = listOf(snapshot))
+            val batch = BlockBatchBuilder.build("progress", 99_000L, listOf(event), -1L)
+            val json = com.google.gson.JsonParser.parseString(batch.toJson()).asJsonObject
+            val current = json.getAsJsonArray("currentMessages").single().asJsonObject
+            assertEquals(elapsed, current.get("elapsed").asLong)
+            assertEquals(1_000L, current.get("startUptime").asLong)
+            assertEquals(42L, current.get("messageId").asLong)
+            assertEquals(listOf(1_301L, 2_800L), batch.samples.map { it.captureUptime })
+        }
+        assertEquals(301L, initial.currentMessage?.elapsed)
+    }
 
     @Test
     fun `detector scheduling belongs to the affected event even without a stack`() {

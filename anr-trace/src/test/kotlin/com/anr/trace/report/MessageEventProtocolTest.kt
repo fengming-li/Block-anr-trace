@@ -4,8 +4,10 @@ import com.anr.trace.AnrEvent
 import com.anr.trace.AnrMonitorVersion
 import com.anr.trace.AnrSnapshot
 import com.anr.trace.AnrState
+import com.anr.trace.BuildConfig
 import com.anr.trace.ConfirmSource
 import com.anr.trace.CurrentMessage
+import com.anr.trace.EventMeta
 import com.anr.trace.MessageEvent
 import com.anr.trace.MessageEventType
 import com.anr.trace.SnapshotReason
@@ -22,8 +24,8 @@ import org.junit.Test
 class MessageEventProtocolTest {
 
     @Test
-    fun `report version includes host build metadata`() {
-        assertEquals("0.45.0", AnrMonitorVersion.VALUE)
+    fun `report library version matches the SDK build`() {
+        assertEquals(BuildConfig.ANR_TRACE_VERSION, EventMeta().libVersion)
     }
 
     @Test
