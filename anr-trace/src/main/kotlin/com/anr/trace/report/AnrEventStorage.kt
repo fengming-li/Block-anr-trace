@@ -43,6 +43,7 @@ internal class AnrEventStorage(
 
     private val queue = EventStorageQueue()
     private val blocks = BlockEventStorage(config, queue, directory = { eventDir })
+    private val cleaner = ExpiredReportCleaner(queue, directory = { eventDir })
 
     // ---- ANR 报告保存 ----
 
@@ -137,14 +138,9 @@ internal class AnrEventStorage(
         runCatching { file.delete() }
     }
 
-    /** 清理过期文件，避免长期占用磁盘。 */
+    /** 仅提交清理任务；目录的惰性初始化、扫描和删除都留在存储线程。 */
     fun cleanExpired(maxAgeMillis: Long) {
-        val deadline = System.currentTimeMillis() - maxAgeMillis
-        runCatching {
-            eventDir.listFiles()?.forEach { file ->
-                if (file.lastModified() < deadline) file.delete()
-            }
-        }
+        cleaner.enqueue(maxAgeMillis)
     }
 
     /** 停止接受事件，已接受的写入和最后一批 flush 仍在存储线程按序完成。 */

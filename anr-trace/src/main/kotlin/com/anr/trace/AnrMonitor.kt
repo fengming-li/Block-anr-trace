@@ -144,7 +144,7 @@ object AnrMonitor {
         // Native bridge 可能立即回调，安装前必须保证 Stuck 命令队列已经可用。
         newSignalDetector.start()
 
-        // 清理过期文件，避免上报失败的事件长期占用磁盘
+        // 只排队：目录初始化、扫描和删除由存储线程执行，不占用 Application.onCreate。
         newStorage.cleanExpired(EVENT_FILE_MAX_AGE_MS)
 
         // 历史回捞复用存储队列，信号线程需要及时检查收到 SIGQUIT 时的主线程现场。
