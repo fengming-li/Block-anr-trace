@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.anr.trace"
-version = "0.44.0"
+version = "0.9.1"
 
 android {
     namespace = "com.anr.trace"
