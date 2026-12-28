@@ -13,7 +13,7 @@ import com.anr.trace.MessageEventType
 import com.anr.trace.SnapshotReason
 import com.anr.trace.ThreadSnapshot
 import com.anr.trace.asReport
-import com.anr.trace.block.BlockSnapshotMerger
+import com.anr.trace.block.StuckDetector
 import com.anr.trace.stack.BlockStackBuffer
 import com.anr.trace.stack.resolveThreads
 import com.anr.trace.stack.withSamples
@@ -66,10 +66,11 @@ class BlockBatchProtocolTest {
         )
         val samples = BlockStackBuffer().apply {
             add(stack(42L, "same-stack").copy(captureUptime = 1_301L))
-            add(stack(42L, "same-stack").copy(captureUptime = 2_800L))
         }
-        val unfinished = BlockSnapshotMerger.merge(initial, samples)
-        val completed = BlockSnapshotMerger.merge(initial, samples, listOf(
+        val state = StuckDetector.SuspectState("test", 42L, initial, samples)
+        state.addSupplementalSample(stack(42L, "same-stack").copy(captureUptime = 2_800L), 0L, 0L)
+        val unfinished = state.finish(null)
+        val completed = state.finish(listOf(
             MessageEvent(1L, MessageEventType.SLOW, 1_000L, messageId = 42L, wallDuration = 2_000L),
         ))
         for ((snapshot, elapsed) in listOf(unfinished to 1_800L, completed to 2_000L)) {

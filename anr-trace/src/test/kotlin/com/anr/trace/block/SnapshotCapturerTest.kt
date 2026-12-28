@@ -134,38 +134,53 @@ class BlockSnapshotMergerTest {
     }
 
     @Test
-    fun `each valid supplemental sample advances elapsed without replacing first capture context`() {
+    fun `supplemental samples preserve first capture until the final merge using dispatch duration`() {
         val initial = runningSnapshot()
-        var updated = initial
+        val samples = BlockStackBuffer().apply { add(sample(42L, 1_301L)) }
+        val state = StuckDetector.SuspectState("test", 42L, initial, samples)
         for (time in listOf(1_650L, 2_000L, 2_800L)) {
-            updated = BlockSnapshotMerger.updateCurrentMessage(updated, 42L, time)
-            assertEquals(time - 1_000L, updated.currentMessage?.elapsed)
-            assertEquals(1_301L, updated.captureUptime)
-            assertEquals(10_301L, updated.captureWallTime)
-            assertEquals(1_000L, updated.currentMessage?.startUptime)
-            assertEquals("running", updated.currentMessage?.msg)
+            state.addSupplementalSample(sample(42L, time), time, time)
         }
+        assertEquals(301L, state.snapshot.currentMessage?.elapsed)
+
+        val completed = MessageEvent(1L, MessageEventType.SLOW, 1_000L, messageId = 42L, wallDuration = 2_000L)
+        val merged = state.finish(listOf(completed))
+        assertEquals(initial.currentMessage?.copy(elapsed = 2_000L), merged.currentMessage)
+        assertEquals(1_301L, merged.captureUptime)
+        assertEquals(10_301L, merged.captureWallTime)
+        assertEquals(listOf(1_301L, 1_650L, 2_000L, 2_800L), merged.samples.map { it.captureUptime })
         assertEquals(301L, initial.currentMessage?.elapsed)
-        for ((id, time) in listOf(43L to 9_000L, 0L to 9_000L, 42L to null, 42L to 999L, 42L to 1_500L)) {
-            assertSame(updated, BlockSnapshotMerger.updateCurrentMessage(updated, id, time))
-        }
-        val unknown = initial.copy(currentMessage = initial.currentMessage?.copy(messageId = 0L))
-        assertSame(unknown, BlockSnapshotMerger.updateCurrentMessage(unknown, 0L, 9_000L))
     }
 
     @Test
-    fun `unfinished merge keeps latest matching sample as lower bound and ignores unrelated times`() {
+    fun `unknown message and stale samples cannot overwrite first capture duration at finish`() {
         val initial = runningSnapshot()
-        val samples = BlockStackBuffer().apply {
-            add(sample(42L, 1_301L))
-            add(sample(42L, 2_000L))
-            add(sample(43L, 9_000L))
-            add(sample(0L, 10_000L))
-            add(sample(42L, null))
+        val state = StuckDetector.SuspectState("test", 42L, initial, BlockStackBuffer())
+        for (time in listOf(null, 999L, 1_100L)) {
+            state.addSupplementalSample(sample(42L, time), 0L, 0L)
         }
-        val merged = BlockSnapshotMerger.merge(initial, samples)
+        assertSame(initial.currentMessage, state.finish(null).currentMessage)
+        val unknown = initial.copy(currentMessage = initial.currentMessage?.copy(messageId = 0L))
+        val mismatch = StuckDetector.SuspectState("test", 42L, unknown, BlockStackBuffer())
+        mismatch.addSupplementalSample(sample(42L, 9_000L), 0L, 0L)
+        assertSame(unknown.currentMessage, mismatch.finish(null).currentMessage)
+    }
+
+    @Test
+    fun `finish uses the estimate maintained during sampling without scanning the buffer`() {
+        val initial = runningSnapshot()
+        val samples = BlockStackBuffer().apply { add(sample(42L, 1_301L)) }
+        val state = StuckDetector.SuspectState("test", 42L, initial, samples)
+        state.addSupplementalSample(sample(42L, 2_000L), 0L, 0L)
+        state.addSupplementalSample(sample(43L, 9_000L), 0L, 0L)
+        state.addSupplementalSample(sample(42L, 1_500L), 0L, 0L)
+        state.addSupplementalSample(sample(42L, null), 0L, 0L)
+        // 直接追加的样本未参与估算，收口不应从列表中重新计算。
+        samples.add(sample(42L, 8_000L))
+        val merged = state.finish(null)
         assertEquals(1_000L, merged.currentMessage?.elapsed)
         assertEquals(1_301L, merged.captureUptime)
+        assertEquals(3, state.supplementalSampleCount)
         assertEquals(5, merged.samples.size)
         assertEquals(301L, initial.currentMessage?.elapsed)
     }
@@ -192,17 +207,18 @@ class BlockSnapshotMergerTest {
     @Test
     fun `complete slow or component record is authoritative while mismatched records are ignored`() {
         val initial = runningSnapshot()
-        val samples = BlockStackBuffer().apply { add(sample(42L, 3_800L)) }
+        val state = StuckDetector.SuspectState("test", 42L, initial, BlockStackBuffer())
+        state.addSupplementalSample(sample(42L, 3_800L), 0L, 0L)
         val invalid = listOf(
             MessageEvent(1L, MessageEventType.SLOW, 1_000L, messageId = 43L, wallDuration = 9_000L),
             MessageEvent(2L, MessageEventType.SLOW, 1_001L, messageId = 42L, wallDuration = 9_000L),
             MessageEvent(3L, MessageEventType.WINDOW, 1_000L, messageId = 42L, wallDuration = 9_000L),
             MessageEvent(4L, MessageEventType.SLOW, 1_000L, messageId = 42L, wallDuration = -1L),
         )
-        assertEquals(2_800L, BlockSnapshotMerger.merge(initial, samples, invalid).currentMessage?.elapsed)
+        assertEquals(2_800L, state.finish(invalid).currentMessage?.elapsed)
         for (type in listOf(MessageEventType.SLOW, MessageEventType.COMPONENT)) {
             val completed = MessageEvent(5L, type, 1_000L, messageId = 42L, wallDuration = 2_000L)
-            val merged = BlockSnapshotMerger.merge(initial, samples, listOf(completed) + invalid)
+            val merged = state.finish(listOf(completed) + invalid)
             assertEquals(2_000L, merged.currentMessage?.elapsed)
         }
     }

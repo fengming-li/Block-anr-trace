@@ -211,11 +211,11 @@ data class ThreadSnapshot(
     val timeoutEnteredUptime: Long? = null,
 )
 
-/** 首采定位的消息；保留原始 Printer 内容，耗时随后续观测和结束记录更新。 */
+/** 首采定位的消息，保留原始 Printer 内容。 */
 @Keep
 data class CurrentMessage(
     val startUptime: Long,
-    /** 执行时长（ms）：补采推进到最近观测；恢复收口后为完整耗时，未取得结束记录时为下界。 */
+    /** 执行时长（ms）。BLOCK 仅在收口时校正一次，有结束记录时为完整耗时，否则为已观测的下界。 */
     val elapsed: Long,
     val msg: String?,
     /** 消息分发序号，对应 [MessageEvent.messageId]，便于把当前消息与抓到的栈关联。 */

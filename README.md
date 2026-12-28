@@ -50,7 +50,7 @@ adb shell run-as com.anr.trace.demo ls files/anr_events
 
 `reportKind = BLOCK` 且存在顶层 `queueDelay` 对象表示**主队列中的同步探针等到了阈值**。此时 `events[].confirmSource = NONE`，快照的 `reason` 仍为 `QUEUE_DELAY`。先用 `queueDelay.observedUptime - queueDelay.scheduledUptime` 算出检查时已等待的毫秒数，再看 `snapshots[].messages` 和主线程栈，判断这段时间是一条长消息占用主线程，还是多条短消息连续执行。
 
-`currentMessage.elapsed`（合批后为 `currentMessages[].elapsed`）会随同一消息的有效补采推进；消息结束收口时，使用匹配 `messageId` 和起点的结束记录回填完整耗时，不会一直停留在首采的约 300 ms。若没有取得结束记录，则保留最近观测的已执行下界。快照的 `captureUptime` / `captureWallTime` 仍表示首采现场时间，各次补采时间保留在 `samples` 中。
+执行超时的 BLOCK 在补采时根据同一消息的采样时间和消息起点维护耗时估值，首采快照保持不变。生成报告时，检测线程按 `messageId` 和消息起点匹配结束记录。匹配成功就用 `wallDuration` 校正 `currentMessage.elapsed`（合批后为 `currentMessages[].elapsed`），否则沿用补采估值。没有有效补采时保留首采耗时。快照的 `captureUptime` / `captureWallTime` 仍表示首采时间，各次采样时间保留在 `samples` 中。
 
 ## 发布与接入
 
