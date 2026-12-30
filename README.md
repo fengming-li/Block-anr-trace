@@ -2,11 +2,13 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-anrTrace helps you diagnose main thread stalls and Application Not Responding (ANR) errors on Android. It samples the main thread's Java stack during a stall and records which message the thread is handling. When reports match, a shared event ID connects those samples to the ANR detection evidence and the thread dump Android saved.
+anrTrace is an Android library for diagnosing ANRs and main thread stalls with message timelines, progressive stack sampling, and CPU scheduling data.
 
-**Android 8.0+ (API 26)** · **arm64-v8a / armeabi-v7a** · **Local JSON reports**
+**What was the main thread doing before the ANR?** By the time Android captures a stack, the thread may already be back in `nativePollOnce`. anrTrace samples Java stacks while a message is still running. When the records match, a shared event ID links those samples to the live ANR report and Android's thread dump.
 
-[Quick start](#quick-start) · [Collect and upload reports](#collect-and-upload-reports) · [Read a report](docs/reports.md)
+Android 8.0+ (API 26) · arm64-v8a / armeabi-v7a · Local JSON reports · [Apache-2.0](LICENSE)
+
+[Quick start](#quick-start) · [Read a report](docs/reports.md) · [Collect and upload reports](#collect-and-upload-reports)
 
 ## Features
 
@@ -15,7 +17,7 @@ anrTrace helps you diagnose main thread stalls and Application Not Responding (A
 | Main thread stall detection | By default, sampling starts when a message has been running for 300 ms. Follow successive stacks and thread states to find expensive work, lock contention, or synchronous Binder calls. |
 | Message timeline | Reconstruct the sequence of slow messages, component callbacks, groups of short tasks, and idle periods around a stall. |
 | Method duration estimates | See how long the same stack appeared in consecutive samples of one message. Use that span to identify methods worth investigating. |
-| Queue delay detection | A synchronous probe measures how long a message waits in the main queue. It can reveal a backlog even when every task is short. |
+| Queue delay detection | A hundred 100 ms tasks can delay a tap by 10 seconds. A synchronous probe detects the backlog even when each task finishes below the stall threshold. |
 | Live ANR detection | After an external SIGQUIT, anrTrace checks for an overdue message at the head of the queue or a system-reported unresponsive process. A matching stall report shows what the main thread was doing. |
 | Historical ANR traces | On Android 11 and later, anrTrace reads exit records on the next launch. If Android retained an ART trace, you can inspect other threads too. |
 | Thread scheduling | Where available, compare time running on the CPU with time waiting for CPU access. A severely delayed detector callback also records scheduling data for the detector thread. |
@@ -24,18 +26,7 @@ anrTrace helps you diagnose main thread stalls and Application Not Responding (A
 
 ### 1. Add the dependency
 
-Add the following to your app module's `build.gradle.kts`. If your repositories don't already serve this version, follow the local Maven instructions below.
-
-```kotlin
-dependencies {
-    implementation("com.anr.trace:block-anr-trace:0.9.1")
-}
-```
-
-<details>
-<summary>Building from source? Set up a local Maven repository</summary>
-
-Set up the [build tools](#build-from-source), then run the following from the root of this repository. Gradle writes the AAR and dependency metadata to `build/repo/`.
+For a local build, set up the [build tools](#build-from-source) and run the following from the root of this repository. Gradle writes the AAR and dependency metadata to `build/repo/`. If your Maven repository already hosts this version, skip to the dependency declaration.
 
 ```sh
 ./gradlew :anr-trace:publishReleasePublicationToLocalRepository
@@ -53,9 +44,15 @@ dependencyResolutionManagement {
 }
 ```
 
-Alternatively, run `./gradlew :anr-trace:publishToMavenLocal` and add `mavenLocal()` to your app's repositories. The demo in this repository uses a direct module dependency. Choose one source for the SDK.
+Alternatively, run `./gradlew :anr-trace:publishToMavenLocal` and add `mavenLocal()` to your app's repositories.
 
-</details>
+Add the dependency to your app module's `build.gradle.kts`.
+
+```kotlin
+dependencies {
+    implementation("com.anr.trace:block-anr-trace:0.9.1")
+}
+```
 
 ### 2. Start monitoring
 
@@ -130,3 +127,11 @@ Use JDK 21, Android SDK 37, NDK 28.2.13676358, and CMake 3.22.1. Set the SDK pat
 ```sh
 ./gradlew :anr-trace:testDebugUnitTest :anr-trace:assembleRelease
 ```
+
+## Reporting issues
+
+[Open an issue](https://github.com/fengming-li/Block-anr-trace/issues/new) with your anrTrace version, Android API level, device model, and steps to reproduce. For missed samples, include the message duration and sample timestamps. Remove personal data, tokens, and private app details from any excerpts.
+
+## License
+
+anrTrace is licensed under the [Apache License, Version 2.0](LICENSE).

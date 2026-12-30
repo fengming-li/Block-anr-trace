@@ -2,11 +2,13 @@
 
 [English](README.md) · **简体中文**
 
-Android 主线程卡顿与 ANR 诊断库。anrTrace 在卡顿期间多次采集主线程调用栈，记录当时正在执行的消息。发生 ANR 后，匹配成功的报告共用同一个事件 ID，方便你对照卡顿现场、实时判定依据和系统留存的线程记录。
+anrTrace 是一个 Android 性能诊断库，通过消息时间线、渐进式栈采样和 CPU 调度数据，帮助开发者定位主线程卡顿和 ANR。
 
-**Android 8.0+（API 26）** · **arm64-v8a / armeabi-v7a** · **本地 JSON 报告**
+**ANR 发生前，主线程在做什么？** 等到系统抓栈时，主线程可能已经回到 `nativePollOnce`。anrTrace 在消息执行期间多次采集主线程 Java 栈。匹配成功后，你可以通过同一个事件 ID 对照卡顿时的采样、实时 ANR 判定依据和系统保留的线程记录。
 
-[快速接入](#快速接入) · [读取和上报](#读取和上报) · [报告解读](docs/reports.zh-CN.md)
+Android 8.0+（API 26）· arm64-v8a / armeabi-v7a · 本地 JSON 报告 · [Apache-2.0](LICENSE)
+
+[快速接入](#快速接入) · [报告解读](docs/reports.zh-CN.md) · [读取和上报](#读取和上报)
 
 ## 核心能力
 
@@ -15,7 +17,7 @@ Android 主线程卡顿与 ANR 诊断库。anrTrace 在卡顿期间多次采集�
 | 主线程卡顿检测 | 默认在单条消息执行达到 300 ms 时开始抓栈，持续卡顿时多次补采。结合消息耗时和线程状态，定位计算、等锁或同步 Binder 调用的位置。 |
 | 消息时间线 | 按时间查看慢消息、组件消息、短消息数量和空闲间隔，还原卡顿前后主线程的工作顺序。 |
 | 方法耗时估算 | 同一条消息连续采到相同调用栈时，给出首次到末次命中的时间跨度，帮助筛选值得排查的方法。 |
-| 消息队列延迟检测 | 用同步消息探测主队列的等待时间。即使单条任务都很短，也能发现大量任务排队造成的响应延迟。 |
+| 消息队列延迟检测 | 100 条各执行 100 ms 的任务，能让一次点击等待 10 秒。即使每条任务都短于卡顿阈值，同步探针也能发现队列积压。 |
 | 实时 ANR 检测 | 收到外部 SIGQUIT 后，结合队首超时或系统未响应状态记录判定依据。匹配到同一条消息时，可直接关联已有的卡顿报告。 |
 | 历史 ANR 追溯 | Android 11 及以上可在下次启动时读取退出记录。系统保留了 ART trace 时，还能查看其他线程的调用栈。 |
 | 线程调度分析 | 在设备允许读取时，查看主线程实际运行和排队等待 CPU 的时间。检测线程严重迟到时，报告会额外记录它的调度数据。 |
@@ -24,18 +26,7 @@ Android 主线程卡顿与 ANR 诊断库。anrTrace 在卡顿期间多次采集�
 
 ### 1. 引入依赖
 
-在应用模块的 `build.gradle.kts` 中添加依赖。如果项目还没有配置包含该版本的 Maven 仓库，请按下方「从源码接入」的步骤配置本地仓库。
-
-```kotlin
-dependencies {
-    implementation("com.anr.trace:block-anr-trace:0.9.1")
-}
-```
-
-<details>
-<summary>从源码接入时，如何配置本地 Maven 仓库？</summary>
-
-准备好[构建环境](#从源码构建)后，在 anrTrace 项目根目录运行以下命令，生成的 AAR 和依赖元数据位于 `build/repo/`。
+从源码接入时，准备好[构建环境](#从源码构建)，在 anrTrace 项目根目录运行以下命令。Gradle 会把 AAR 和依赖元数据写入 `build/repo/`。如果已有的 Maven 仓库包含该版本，可直接添加依赖。
 
 ```sh
 ./gradlew :anr-trace:publishReleasePublicationToLocalRepository
@@ -53,9 +44,15 @@ dependencyResolutionManagement {
 }
 ```
 
-也可以运行 `./gradlew :anr-trace:publishToMavenLocal` 并在宿主仓库中加入 `mavenLocal()`。本仓库的示例应用直接依赖源码模块，接入时只需选择一种方式。
+也可以运行 `./gradlew :anr-trace:publishToMavenLocal` 并在宿主仓库中加入 `mavenLocal()`。
 
-</details>
+在应用模块的 `build.gradle.kts` 中添加依赖。
+
+```kotlin
+dependencies {
+    implementation("com.anr.trace:block-anr-trace:0.9.1")
+}
+```
 
 ### 2. 初始化
 
@@ -130,3 +127,11 @@ AnrMonitor.init(
 ```sh
 ./gradlew :anr-trace:testDebugUnitTest :anr-trace:assembleRelease
 ```
+
+## 问题反馈
+
+[提交 Issue](https://github.com/fengming-li/Block-anr-trace/issues/new) 时，请附上 anrTrace 版本、Android API 级别、设备型号和复现步骤。排查漏采时，请附上消息耗时和采样时间。分享报告片段前，请移除个人信息、令牌和应用内部敏感信息。
+
+## 许可证
+
+anrTrace 采用 [Apache License 2.0](LICENSE)。
