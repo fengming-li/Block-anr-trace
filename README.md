@@ -1,10 +1,12 @@
-# anrTrace
+# BlockAnrTrace
 
 **English** · [简体中文](README.zh-CN.md)
 
-anrTrace is an Android library for diagnosing ANRs and main thread stalls with message timelines, progressive stack sampling, and CPU scheduling data.
+**What happened before the ANR?**
 
-**What was the main thread doing before the ANR?** By the time Android captures a stack, the thread may already be back in `nativePollOnce`. anrTrace samples Java stacks while a message is still running. When the records match, a shared event ID links those samples to the live ANR report and Android's thread dump.
+An Android performance monitoring library for diagnosing main thread stalls and ANRs through progressive stack sampling, message timelines, and CPU scheduling analysis.
+
+By the time Android captures a stack, the main thread may already be back in `nativePollOnce`. BlockAnrTrace samples Java stacks while a message is still running. When the records match, a shared event ID links those samples to the live ANR report and Android's thread dump.
 
 Android 8.0+ (API 26) · arm64-v8a / armeabi-v7a · Local JSON reports · [Apache-2.0](LICENSE)
 
@@ -18,15 +20,26 @@ Android 8.0+ (API 26) · arm64-v8a / armeabi-v7a · Local JSON reports · [Apach
 | Message timeline | Reconstruct the sequence of slow messages, component callbacks, groups of short tasks, and idle periods around a stall. |
 | Method duration estimates | See how long the same stack appeared in consecutive samples of one message. Use that span to identify methods worth investigating. |
 | Queue delay detection | A hundred 100 ms tasks can delay a tap by 10 seconds. A synchronous probe detects the backlog even when each task finishes below the stall threshold. |
-| Live ANR detection | After an external SIGQUIT, anrTrace checks for an overdue message at the head of the queue or a system-reported unresponsive process. A matching stall report shows what the main thread was doing. |
-| Historical ANR traces | On Android 11 and later, anrTrace reads exit records on the next launch. If Android retained an ART trace, you can inspect other threads too. |
+| Live ANR detection | After an external SIGQUIT, BlockAnrTrace checks for an overdue message at the head of the queue or a system-reported unresponsive process. A matching stall report shows what the main thread was doing. |
+| Historical ANR traces | On Android 11 and later, BlockAnrTrace reads exit records on the next launch. If Android retained an ART trace, you can inspect other threads too. |
 | Thread scheduling | Where available, compare time running on the CPU with time waiting for CPU access. A severely delayed detector callback also records scheduling data for the detector thread. |
 
 ## Quick start
 
 ### 1. Add the dependency
 
-For a local build, set up the [build tools](#build-from-source) and run the following from the root of this repository. Gradle writes the AAR and dependency metadata to `build/repo/`. If your Maven repository already hosts this version, skip to the dependency declaration.
+Once 1.0.0 is available on Maven Central, make sure your project uses `google()` and `mavenCentral()` in `settings.gradle.kts`. Add this dependency to your app module’s `build.gradle.kts`.
+
+```kotlin
+dependencies {
+    implementation("io.github.fengming-li:block-anr-trace:1.0.0")
+}
+```
+
+<details>
+<summary>Build and use 1.0.0 locally</summary>
+
+From the root of this repository, run the following command with the [required build tools](#build-from-source).
 
 ```sh
 ./gradlew :anr-trace:publishReleasePublicationToLocalRepository
@@ -46,13 +59,15 @@ dependencyResolutionManagement {
 
 Alternatively, run `./gradlew :anr-trace:publishToMavenLocal` and add `mavenLocal()` to your app's repositories.
 
-Add the dependency to your app module's `build.gradle.kts`.
+For either local repository, use the local group ID in your app module’s dependency declaration.
 
 ```kotlin
 dependencies {
-    implementation("com.anr.trace:block-anr-trace:0.9.1")
+    implementation("com.anr.trace:block-anr-trace:1.0.0")
 }
 ```
+
+</details>
 
 ### 2. Start monitoring
 
@@ -78,15 +93,15 @@ During development, add a listener after initialization to log live stalls and A
 
 ```kotlin
 AnrMonitor.addListener { event ->
-    android.util.Log.d("anrTrace", "${event.state} ${event.eventId}")
+    android.util.Log.d("BlockAnrTrace", "${event.state} ${event.eventId}")
 }
 ```
 
-Reproduce a main thread stall longer than 300 ms in a debug build. After the app recovers, filter Logcat by `anrTrace` and copy the ID next to `BLOCK`. By default, anrTrace batches ordinary stalls for about 5 seconds. Then look for the ID in `events[].eventId` in the JSON files under your app's private `files/anr_events/` directory.
+Reproduce a main thread stall longer than 300 ms in a debug build. After the app recovers, filter Logcat by `BlockAnrTrace` and copy the ID next to `BLOCK`. By default, BlockAnrTrace batches ordinary stalls for about 5 seconds. Then look for the ID in `events[].eventId` in the JSON files under your app's private `files/anr_events/` directory.
 
 ## Collect and upload reports
 
-anrTrace saves reports locally. Your app controls uploads. Run this example in a background worker and return `true` from `upload` only after your service confirms receipt.
+BlockAnrTrace saves reports locally. Your app controls uploads. Run this example in a background worker and return `true` from `upload` only after your service confirms receipt.
 
 ```kotlin
 import com.anr.trace.AnrMonitor
@@ -99,7 +114,7 @@ fun uploadPendingReports(upload: (File) -> Boolean) {
 }
 ```
 
-A listener can run before the file is ready. Historical ANR reports also arrive asynchronously after startup. Check for pending reports periodically and keep network calls out of the listener. On startup, anrTrace cleans up reports older than 7 days.
+A listener can run before the file is ready. Historical ANR reports also arrive asynchronously after startup. Check for pending reports periodically and keep network calls out of the listener. On startup, BlockAnrTrace cleans up reports older than 7 days.
 
 ## Configuration
 
@@ -130,8 +145,8 @@ Use JDK 21, Android SDK 37, NDK 28.2.13676358, and CMake 3.22.1. Set the SDK pat
 
 ## Reporting issues
 
-[Open an issue](https://github.com/fengming-li/Block-anr-trace/issues/new) with your anrTrace version, Android API level, device model, and steps to reproduce. For missed samples, include the message duration and sample timestamps. Remove personal data, tokens, and private app details from any excerpts.
+[Open an issue](https://github.com/fengming-li/Block-anr-trace/issues/new) with your BlockAnrTrace version, Android API level, device model, and steps to reproduce. For missed samples, include the message duration and sample timestamps. Remove personal data, tokens, and private app details from any excerpts.
 
 ## License
 
-anrTrace is licensed under the [Apache License, Version 2.0](LICENSE).
+BlockAnrTrace is licensed under the [Apache License, Version 2.0](LICENSE).

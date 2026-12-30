@@ -4,7 +4,7 @@ Copy these values into the repository's **About** settings on GitHub. Pushing th
 
 ## Description
 
-anrTrace is an Android library for diagnosing ANRs and main thread stalls with message timelines, progressive stack sampling, and CPU scheduling data.
+Android ANR and UI block detection library with progressive stack sampling, message timelines, and CPU scheduling analysis.
 
 ## Topics
 

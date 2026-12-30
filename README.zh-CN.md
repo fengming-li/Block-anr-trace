@@ -1,10 +1,12 @@
-# anrTrace
+# BlockAnrTrace
 
 [English](README.md) · **简体中文**
 
-anrTrace 是一个 Android 性能诊断库，通过消息时间线、渐进式栈采样和 CPU 调度数据，帮助开发者定位主线程卡顿和 ANR。
+**ANR 发生前，主线程在做什么？**
 
-**ANR 发生前，主线程在做什么？** 等到系统抓栈时，主线程可能已经回到 `nativePollOnce`。anrTrace 在消息执行期间多次采集主线程 Java 栈。匹配成功后，你可以通过同一个事件 ID 对照卡顿时的采样、实时 ANR 判定依据和系统保留的线程记录。
+BlockAnrTrace 是一个 Android 性能监控库，通过渐进式栈采样、消息时间线和 CPU 调度分析，帮助开发者定位主线程卡顿和 ANR。
+
+等到系统抓栈时，主线程可能已经回到 `nativePollOnce`。BlockAnrTrace 在消息执行期间多次采集主线程 Java 栈。匹配成功后，你可以通过同一个事件 ID 对照卡顿时的采样、实时 ANR 判定依据和系统保留的线程记录。
 
 Android 8.0+（API 26）· arm64-v8a / armeabi-v7a · 本地 JSON 报告 · [Apache-2.0](LICENSE)
 
@@ -26,7 +28,18 @@ Android 8.0+（API 26）· arm64-v8a / armeabi-v7a · 本地 JSON 报告 · [Apa
 
 ### 1. 引入依赖
 
-从源码接入时，准备好[构建环境](#从源码构建)，在 anrTrace 项目根目录运行以下命令。Gradle 会把 AAR 和依赖元数据写入 `build/repo/`。如果已有的 Maven 仓库包含该版本，可直接添加依赖。
+1.0.0 发布并同步到 Maven Central 后，确认项目的 `settings.gradle.kts` 已配置 `google()` 和 `mavenCentral()`，在应用模块的 `build.gradle.kts` 中添加依赖。
+
+```kotlin
+dependencies {
+    implementation("io.github.fengming-li:block-anr-trace:1.0.0")
+}
+```
+
+<details>
+<summary>从源码构建并在本地接入 1.0.0</summary>
+
+准备好[构建环境](#从源码构建)，在本仓库根目录运行以下命令。
 
 ```sh
 ./gradlew :anr-trace:publishReleasePublicationToLocalRepository
@@ -46,13 +59,15 @@ dependencyResolutionManagement {
 
 也可以运行 `./gradlew :anr-trace:publishToMavenLocal` 并在宿主仓库中加入 `mavenLocal()`。
 
-在应用模块的 `build.gradle.kts` 中添加依赖。
+使用以上任一本地仓库时，应用模块请改用本地坐标。
 
 ```kotlin
 dependencies {
-    implementation("com.anr.trace:block-anr-trace:0.9.1")
+    implementation("com.anr.trace:block-anr-trace:1.0.0")
 }
 ```
+
+</details>
 
 ### 2. 初始化
 
@@ -78,15 +93,15 @@ class MyApplication : Application() {
 
 ```kotlin
 AnrMonitor.addListener { event ->
-    android.util.Log.d("anrTrace", "${event.state} ${event.eventId}")
+    android.util.Log.d("BlockAnrTrace", "${event.state} ${event.eventId}")
 }
 ```
 
-在调试页面复现一次超过 300 ms 的主线程阻塞。恢复后，在 Logcat 中搜索 `anrTrace`，记下 `BLOCK` 后的事件 ID。普通卡顿默认合批写入，等待约 5 秒后在应用私有目录 `files/anr_events/` 查看 JSON，用 `events[].eventId` 找到本次事件。
+在调试页面复现一次超过 300 ms 的主线程阻塞。恢复后，在 Logcat 中搜索 `BlockAnrTrace`，记下 `BLOCK` 后的事件 ID。普通卡顿默认合批写入，等待约 5 秒后在应用私有目录 `files/anr_events/` 查看 JSON，用 `events[].eventId` 找到本次事件。
 
 ## 读取和上报
 
-anrTrace 将报告保存在本地，上传由宿主应用负责。可在后台任务中使用已有的上传服务，确认成功后删除对应文件。
+BlockAnrTrace 将报告保存在本地，上传由宿主应用负责。可在后台任务中使用已有的上传服务，确认成功后删除对应文件。
 
 ```kotlin
 import com.anr.trace.AnrMonitor
@@ -130,8 +145,8 @@ AnrMonitor.init(
 
 ## 问题反馈
 
-[提交 Issue](https://github.com/fengming-li/Block-anr-trace/issues/new) 时，请附上 anrTrace 版本、Android API 级别、设备型号和复现步骤。排查漏采时，请附上消息耗时和采样时间。分享报告片段前，请移除个人信息、令牌和应用内部敏感信息。
+[提交 Issue](https://github.com/fengming-li/Block-anr-trace/issues/new) 时，请附上 BlockAnrTrace 版本、Android API 级别、设备型号和复现步骤。排查漏采时，请附上消息耗时和采样时间。分享报告片段前，请移除个人信息、令牌和应用内部敏感信息。
 
 ## 许可证
 
-anrTrace 采用 [Apache License 2.0](LICENSE)。
+BlockAnrTrace 采用 [Apache License 2.0](LICENSE)。

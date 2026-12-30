@@ -1,0 +1,28 @@
+import org.gradle.api.publish.maven.MavenPublication
+
+apply plugin: 'maven-publish'
+
+group = 'com.anr.trace'
+
+android.publishing.singleVariant('release') {
+    withSourcesJar()
+}
+
+publishing {
+    publications {
+        release(MavenPublication) {
+            artifactId = 'block-anr-trace'
+        }
+    }
+    repositories {
+        maven {
+            name = 'local'
+            url = rootProject.layout.buildDirectory.dir('repo')
+        }
+    }
+}
+
+// Android 在配置后期创建 release 组件，从组件发布可保留传递依赖。
+components.matching { it.name == 'release' }.all { component ->
+    publishing.publications.release.from(component)
+}

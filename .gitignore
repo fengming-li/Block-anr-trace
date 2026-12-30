@@ -4,6 +4,8 @@
 *.iml
 local.properties
 /gradle/publish-nexus.init.gradle
+/gradle/publish-central.init.gradle
+/docs/publishing.md
 build/
 .cxx/
 .externalNativeBuild/

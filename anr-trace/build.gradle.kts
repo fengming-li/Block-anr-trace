@@ -1,10 +1,8 @@
 plugins {
     id("com.android.library")
-    `maven-publish`
 }
 
-group = "com.anr.trace"
-version = "0.9.1"
+version = "1.0.0"
 
 android {
     namespace = "com.anr.trace"
@@ -43,12 +41,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
-
-    publishing {
-        singleVariant("release") {
-            withSourcesJar()
-        }
-    }
 }
 
 dependencies {
@@ -58,20 +50,4 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
-publishing {
-    publications {
-        register<MavenPublication>("release") {
-            artifactId = "block-anr-trace"
-            // Android 插件在配置后期创建 release 组件，从组件发布可保留传递依赖。
-            afterEvaluate {
-                from(components["release"])
-            }
-        }
-    }
-    repositories {
-        maven {
-            name = "local"
-            url = rootProject.layout.buildDirectory.dir("repo").get().asFile.toURI()
-        }
-    }
-}
+apply(from = rootProject.file("gradle/publish-local.gradle"))

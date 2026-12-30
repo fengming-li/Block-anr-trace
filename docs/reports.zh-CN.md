@@ -1,4 +1,4 @@
-# 如何读懂一份 anrTrace 报告
+# 如何读懂一份 BlockAnrTrace 报告
 
 [English](reports.md) · **简体中文** · [返回 README](../README.zh-CN.md)
 

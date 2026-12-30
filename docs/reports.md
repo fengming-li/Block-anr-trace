@@ -1,4 +1,4 @@
-# Reading an anrTrace report
+# Reading a BlockAnrTrace report
 
 **English** · [简体中文](reports.zh-CN.md) · [Back to README](../README.md)
 
@@ -27,7 +27,7 @@ For a batch of ordinary stalls, follow these steps.
 
 When the device exposes scheduling counters, subtract successive `schedRunning` and `schedRunnableWait` readings to get the nanoseconds the main thread spent running and waiting for CPU access, respectively.
 
-The first sample's message appears in `currentMessages[]` for a batch or `snapshots[].currentMessage` for a standalone stall. When a completed dispatch matches both the message ID and start time, anrTrace updates `elapsed` with its `wallDuration`. Otherwise it uses the estimate from later samples, or the initial value if there were no follow-up samples.
+The first sample's message appears in `currentMessages[]` for a batch or `snapshots[].currentMessage` for a standalone stall. When a completed dispatch matches both the message ID and start time, BlockAnrTrace updates `elapsed` with its `wallDuration`. Otherwise it uses the estimate from later samples, or the initial value if there were no follow-up samples.
 
 ### Why does the method account for only 1.3 seconds?
 
@@ -43,11 +43,11 @@ The demo label `BLOCK · QUEUE_DELAY` corresponds to `snapshots[].reason = QUEUE
 
 ## How do I connect a stall to an ANR?
 
-1. **Check the detection evidence.** After an external SIGQUIT, anrTrace checks whether the head of the main queue is overdue or the system reports the process as `NOT_RESPONDING`. The live report's `confirmSource` identifies which check triggered it. Read `systemAnrInfo.shortMsg` and `systemAnrInfo.longMsg` when available.
-2. **Find the stall.** Search the `events[]` of existing `BLOCK` reports for the same `eventId`. A match is possible even if anrTrace wrote the batch before the signal arrived. A live ANR report can also exist without matching main thread samples.
-3. **Check the system trace.** On Android 11 and later, anrTrace reads `ApplicationExitInfo` on a subsequent launch. When `associationStatus = MATCHED_ART_TIME`, the process name, PID, and trace timestamp uniquely matched a live event. Both reports share an `eventId`. The historical report keeps a separate `exitId` for deduplication.
+1. **Check the detection evidence.** After an external SIGQUIT, BlockAnrTrace checks whether the head of the main queue is overdue or the system reports the process as `NOT_RESPONDING`. The live report's `confirmSource` identifies which check triggered it. Read `systemAnrInfo.shortMsg` and `systemAnrInfo.longMsg` when available.
+2. **Find the stall.** Search the `events[]` of existing `BLOCK` reports for the same `eventId`. A match is possible even if BlockAnrTrace wrote the batch before the signal arrived. A live ANR report can also exist without matching main thread samples.
+3. **Check the system trace.** On Android 11 and later, BlockAnrTrace reads `ApplicationExitInfo` on a subsequent launch. When `associationStatus = MATCHED_ART_TIME`, the process name, PID, and trace timestamp uniquely matched a live event. Both reports share an `eventId`. The historical report keeps a separate `exitId` for deduplication.
 
-Check `trace.status` before reading `trace.text`. A trace may be complete (`COMPLETE`), truncated (`TRUNCATED`), unavailable (`UNAVAILABLE`), or unreadable (`ERROR`). The process exited at `exitInfo.timestamp`. The historical report's `createdWallTime` records when anrTrace collected it. If the process recovered from an ANR and later exited for another reason, a matched report includes that reason in `exitInfo.subsequentExitReason`.
+Check `trace.status` before reading `trace.text`. A trace may be complete (`COMPLETE`), truncated (`TRUNCATED`), unavailable (`UNAVAILABLE`), or unreadable (`ERROR`). The process exited at `exitInfo.timestamp`. The historical report's `createdWallTime` records when BlockAnrTrace collected it. If the process recovered from an ANR and later exited for another reason, a matched report includes that reason in `exitInfo.subsequentExitReason`.
 
 ## Why did a long stall produce only one sample?
 
@@ -64,6 +64,6 @@ When a scheduled check runs at least 5 seconds late and is associated with a sta
 | `detectorNice`, `detectorCgroup`, `detectorCpusAllowed` | Detector thread's nice value, control group, and allowed CPUs at collection time |
 | `baselineHistory` | Up to three recent normal baseline readings. Compare adjacent cumulative counters to inspect earlier intervals. |
 
-The first check establishes a baseline. Normal checks refresh it at most once every 10 seconds. A check that is at least 5 seconds late also resets the baseline while preserving the previous normal readings. Missing or invalid counters cause anrTrace to omit the corresponding differences.
+The first check establishes a baseline. Normal checks refresh it at most once every 10 seconds. A check that is at least 5 seconds late also resets the baseline while preserving the previous normal readings. Missing or invalid counters cause BlockAnrTrace to omit the corresponding differences.
 
 For example, 44 ms waiting for CPU access over a 21-second window explains little of a 16-second callback delay. The remaining time can include normal sleep or blocking. Check system logs or a scheduling trace before concluding that the process was frozen.
