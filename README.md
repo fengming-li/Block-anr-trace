@@ -10,7 +10,7 @@ By the time Android captures a stack, the main thread may already be back in `na
 
 Android 8.0+ (API 26) · arm64-v8a / armeabi-v7a · Local JSON reports · [Apache-2.0](LICENSE)
 
-[Quick start](#quick-start) · [Read a report](docs/reports.md) · [Collect and upload reports](#collect-and-upload-reports)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Read a report](docs/reports.md) · [Collect and upload reports](#collect-and-upload-reports)
 
 ## Features
 
@@ -35,39 +35,6 @@ dependencies {
     implementation("io.github.fengming-li:block-anr-trace:1.0.0")
 }
 ```
-
-<details>
-<summary>Build and use 1.0.0 locally</summary>
-
-From the root of this repository, run the following command with the [required build tools](#build-from-source).
-
-```sh
-./gradlew :anr-trace:publishReleasePublicationToLocalRepository
-```
-
-Merge the following into your app project's `settings.gradle.kts`. The example assumes that `Block-anr-trace` and your app project are sibling directories. Adjust the path to match your checkout.
-
-```kotlin
-dependencyResolutionManagement {
-    repositories {
-        google()
-        mavenCentral()
-        maven { url = uri("../Block-anr-trace/build/repo") }
-    }
-}
-```
-
-Alternatively, run `./gradlew :anr-trace:publishToMavenLocal` and add `mavenLocal()` to your app's repositories.
-
-For either local repository, use the local group ID in your app module’s dependency declaration.
-
-```kotlin
-dependencies {
-    implementation("com.anr.trace:block-anr-trace:1.0.0")
-}
-```
-
-</details>
 
 ### 2. Start monitoring
 
@@ -98,6 +65,24 @@ AnrMonitor.addListener { event ->
 ```
 
 Reproduce a main thread stall longer than 300 ms in a debug build. After the app recovers, filter Logcat by `BlockAnrTrace` and copy the ID next to `BLOCK`. By default, BlockAnrTrace batches ordinary stalls for about 5 seconds. Then look for the ID in `events[].eventId` in the JSON files under your app's private `files/anr_events/` directory.
+
+## How it works
+
+### Message timeline and queue delay
+
+A slow message and a backlog of short tasks can both freeze the UI. BlockAnrTrace tracks dispatches through the main Looper and independently posts a synchronous probe to the same queue.
+
+![Looper dispatches feed a rolling timeline. If the probe is still waiting after 5 seconds, the detector captures the main stack, recent history and available pending messages.](docs/images/message-queue.png)
+
+By default, the detector checks the probe after 5 seconds. It captures one `QUEUE_DELAY` snapshot per continuous delay, even if every individual message finishes in under 300 ms.
+
+### From stack samples to key methods
+
+By default, the detector starts sampling the main thread when a message is still running at 300 ms. It schedules the next three samples 150 ms apart, then gradually increases the interval if the same message is still running.
+
+![During an 850 ms message, stack A appears at 300, 450 and 600 ms. Its top frame gets a 300 ms estimate. Stack B appears only once, at 750 ms.](docs/images/stack-sampling.png)
+
+In this example, `decodeImage()` appears at the top of the same full stack three times in a row. The `methodTrace` entry spans **300 ms** from the first hit to the last. It cannot tell whether the method ran continuously or was called repeatedly. A single hit stays in the raw samples without a duration estimate.
 
 ## Collect and upload reports
 
@@ -134,14 +119,6 @@ AnrMonitor.init(
 This starts stack sampling at 500 ms, keeps the 5-second queue probe, and samples 20% of ordinary stall reports. The default rate is 100%. ANRs and stall reports saved separately upon ANR confirmation bypass this sampling rate.
 
 See [AnrMonitorConfig](anr-trace/src/main/kotlin/com/anr/trace/AnrMonitorConfig.kt) for all options.
-
-## Build from source
-
-Use JDK 21, Android SDK 37, NDK 28.2.13676358, and CMake 3.22.1. Set the SDK path in `ANDROID_HOME` or `local.properties`.
-
-```sh
-./gradlew :anr-trace:testDebugUnitTest :anr-trace:assembleRelease
-```
 
 ## Reporting issues
 

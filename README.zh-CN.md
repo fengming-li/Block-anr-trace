@@ -10,7 +10,7 @@ BlockAnrTrace 是一个 Android 性能监控库，通过渐进式栈采样、消
 
 Android 8.0+（API 26）· arm64-v8a / armeabi-v7a · 本地 JSON 报告 · [Apache-2.0](LICENSE)
 
-[快速接入](#快速接入) · [报告解读](docs/reports.zh-CN.md) · [读取和上报](#读取和上报)
+[快速接入](#快速接入) · [工作原理](#工作原理) · [报告解读](docs/reports.zh-CN.md) · [读取和上报](#读取和上报)
 
 ## 核心能力
 
@@ -35,39 +35,6 @@ dependencies {
     implementation("io.github.fengming-li:block-anr-trace:1.0.0")
 }
 ```
-
-<details>
-<summary>从源码构建并在本地接入 1.0.0</summary>
-
-准备好[构建环境](#从源码构建)，在本仓库根目录运行以下命令。
-
-```sh
-./gradlew :anr-trace:publishReleasePublicationToLocalRepository
-```
-
-假设本仓库目录名为 `Block-anr-trace`，与宿主项目同级，在宿主的 `settings.gradle.kts` 中合并以下仓库配置。目录不同请相应调整路径。
-
-```kotlin
-dependencyResolutionManagement {
-    repositories {
-        google()
-        mavenCentral()
-        maven { url = uri("../Block-anr-trace/build/repo") }
-    }
-}
-```
-
-也可以运行 `./gradlew :anr-trace:publishToMavenLocal` 并在宿主仓库中加入 `mavenLocal()`。
-
-使用以上任一本地仓库时，应用模块请改用本地坐标。
-
-```kotlin
-dependencies {
-    implementation("com.anr.trace:block-anr-trace:1.0.0")
-}
-```
-
-</details>
 
 ### 2. 初始化
 
@@ -98,6 +65,24 @@ AnrMonitor.addListener { event ->
 ```
 
 在调试页面复现一次超过 300 ms 的主线程阻塞。恢复后，在 Logcat 中搜索 `BlockAnrTrace`，记下 `BLOCK` 后的事件 ID。普通卡顿默认合批写入，等待约 5 秒后在应用私有目录 `files/anr_events/` 查看 JSON，用 `events[].eventId` 找到本次事件。
+
+## 工作原理
+
+### 消息时间线与队列延迟
+
+一条消息执行太久，或大量短任务排在前面，都可能让界面失去响应。BlockAnrTrace 通过主线程 Looper 记录每条消息的分发起止时间，同时向同一个队列投递同步探针。
+
+![主线程持续记录消息时间线。若探针在 5 秒后仍未执行，检测线程会采集主线程栈、近期消息记录和可读取的待处理消息。](docs/images/message-queue.png)
+
+默认情况下，检测线程在探针入队 5 秒后检查它是否已执行。即使每条消息都在 300 ms 内完成，只要探针仍在排队，也会生成一份 `QUEUE_DELAY` 快照。同一次持续积压只记录一次。
+
+### 从堆栈采样定位关键方法
+
+默认情况下，单条消息执行到 300 ms 仍未结束时，检测线程首次采集主线程栈。若这条消息仍在执行，接下来每隔 150 ms 补采一次，连续补采三次后逐步拉长间隔。
+
+![一条消息执行了 850 ms，在 300、450 和 600 ms 连续命中栈 A，栈顶方法的估算耗时为 300 ms。栈 B 在 750 ms 只出现一次。](docs/images/stack-sampling.png)
+
+图中的消息执行了 850 ms。连续三次采到的完整调用栈相同，栈顶都是 `decodeImage()`，因此 `methodTrace` 记录从首次到末次命中的 **300 ms**。仅凭这些采样无法判断方法是连续执行还是被反复调用。只命中一次的栈仍会保留在原始样本中，但不估算方法耗时。
 
 ## 读取和上报
 
@@ -134,14 +119,6 @@ AnrMonitor.init(
 这个示例将首次抓栈阈值改为 500 ms，保留 5 秒的队列探针，并按 20% 采样普通卡顿报告。默认采样率为 100%。ANR 及其确认时单独保存的卡顿记录不受普通卡顿采样率限制。
 
 更多选项见 [AnrMonitorConfig](anr-trace/src/main/kotlin/com/anr/trace/AnrMonitorConfig.kt)。
-
-## 从源码构建
-
-准备 JDK 21、Android SDK 37、NDK 28.2.13676358 和 CMake 3.22.1。通过 `ANDROID_HOME` 或 `local.properties` 指定 SDK 目录。
-
-```sh
-./gradlew :anr-trace:testDebugUnitTest :anr-trace:assembleRelease
-```
 
 ## 问题反馈
 
